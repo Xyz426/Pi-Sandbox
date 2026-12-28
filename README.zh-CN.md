@@ -39,6 +39,20 @@ pi-check
 2. [配置 EKS 和检查权限](docs/eks-setup.md)
 3. [旧版迁移与常见问题](docs/troubleshooting.md)
 
+## AWS：先创建 Agent 专用角色（可选）
+
+**`AI-Agent-ReadOnly` 是需要你或 AWS 管理员创建的 IAM Role，不是 AWS 默认角色。** 安装器不创建云资源。不使用 AWS 时，保留 `aws.enabled: false` 即可。
+
+```text
+宿主机 SSO Profile (company-sso) → sts:AssumeRole → AI-Agent-ReadOnly
+                                              → 沙箱只使用该角色的临时凭证
+```
+
+1. 在目标账号打开 **IAM → 角色 → 创建角色 → 自定义信任策略**，只信任获准的 SSO 来源角色。确认来源有权对目标角色执行 `sts:AssumeRole`。不需要新建 SSO 用户或长期密钥。
+2. 给新角色绑定经审核的最小权限策略。原型使用 AWS 托管的 [AIDevOpsAgentAccessPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AIDevOpsAgentAccessPolicy.html)，它允许 `support:CreateCase` 等写操作，**不是严格只读**。严格只读场景请使用自定义策略。
+3. 按[信任策略、Profile 和配置示例](docs/aws-setup.md)设置宿主机 `~/.aws/config` 和 `~/.config/pi-safe/config.json`。`sso_profile` 是登录来源，`agent_profile` 是扮演受限角色的 Profile，两者不能混用。
+4. 普通终端运行 `pi-aws-login`，项目终端运行 `pi-check`。确认账号和角色符合预期。使用 EKS 还需要[单独授权该角色](docs/eks-setup.md)。
+
 ## 启动时自动检查权限
 
 在 `~/.config/pi-safe/config.json` **最外层**添加或修改 `"preflight": "enforce"`，与 `"pi"`、`"sandbox"` 同级。更新不会覆盖旧配置；缺少该项等同于 `off`。下一次启动生效。以下是配置片段，不要覆盖其他字段：

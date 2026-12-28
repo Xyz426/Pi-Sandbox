@@ -41,6 +41,20 @@ Edit `~/.config/pi-safe/config.json`, not the [template](config/config.example.j
 - [EKS and authorization checks](docs/eks-setup.md)
 - [Migration & troubleshooting](docs/troubleshooting.md)
 
+## AWS: create a dedicated agent role first (optional)
+
+**`AI-Agent-ReadOnly` is an example IAM role you or your administrator create, not an AWS default.** The installer provisions no cloud resources. Leave AWS disabled for local development.
+
+```text
+Host SSO profile (company-sso) → sts:AssumeRole → AI-Agent-ReadOnly
+                                              → temporary credentials for sandboxed tools
+```
+
+1. In the target account, open **IAM → Roles → Create role → Custom trust policy**. Trust only the approved SSO source role. Confirm the source can call `sts:AssumeRole` on the target. No additional SSO user or long-lived key is required.
+2. Attach a reviewed least-privilege policy. The prototype used AWS-managed [AIDevOpsAgentAccessPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AIDevOpsAgentAccessPolicy.html). It permits writes including `support:CreateCase` and **is not strictly read-only**. Use a custom policy for strict read-only access.
+3. Follow the [trust policy, profile and config examples](docs/aws-setup.md). `sso_profile` identifies the host login; `agent_profile` assumes the restricted role. Never substitute the source for the agent profile.
+4. Run `pi-aws-login` on the host and `pi-check` from a project terminal. Verify the account and role. [Authorize that role separately for EKS](docs/eks-setup.md) if needed.
+
 ## Startup permission checks
 
 Set `"preflight": "enforce"` at the **top level** of `~/.config/pi-safe/config.json`, alongside `pi` and `sandbox`. Upgrades preserve existing settings; a missing key means `off`.
