@@ -13,9 +13,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import ROOT, accounts, atomic_write, load
 
 
-def verify(aws, identity):
+def matches_role(aws, arn):
     prefix = f"arn:aws:sts::{aws['account_id']}:assumed-role/{aws['role_name']}/"
-    if identity['Account'] != aws['account_id'] or not identity['Arn'].startswith(prefix):
+    return isinstance(arn, str) and arn.startswith(prefix) and len(arn) > len(prefix)
+
+
+def verify(aws, identity):
+    if identity['Account'] != aws['account_id'] or not matches_role(aws, identity['Arn']):
         raise ValueError('Unexpected AWS identity')
 
 

@@ -23,10 +23,13 @@ class PreflightTests(unittest.TestCase):
         self.tools = {'aws': 'aws', 'kubectl': 'kubectl'}
         self.sts = (0, '{"Account":"123","Arn":"arn:aws:sts::123:assumed-role/Viewer/demo"}')
         self.delete = (1, 'no')
+        self.whoami = (0, 'arn:aws:sts::123:assumed-role/Viewer/demo')
 
     def query(self, *args):
         if args[0] == 'aws':
             return self.sts
+        if args[3:5] == ('auth', 'whoami'):
+            return self.whoami
         self.assertEqual(args[1:7], ('--context', 'demo', 'auth', 'can-i', '-n', 'test'))
         if args[7:9] == ('delete', 'pods'):
             return self.delete
@@ -55,6 +58,12 @@ class PreflightTests(unittest.TestCase):
         self.assertFalse(self.allowed())
         self.assertTrue(self.allowed('warn'))
 
+    def test_cluster_identity_must_be_agent_role(self):
+        self.whoami = (0, 'arn:aws:sts::123:assumed-role/Admin/demo')
+        self.assertFalse(self.allowed())
+        self.whoami = (1, '')
+        self.assertFalse(self.allowed())
+
     def test_only_missing_credentials_skip_cloud(self):
         self.sts = (1, '')
         self.assertFalse(self.allowed())
@@ -78,6 +87,7 @@ class MultiAccountTests(unittest.TestCase):
         self.tools = {'aws': 'aws', 'kubectl': 'kubectl'}
         self.ids = {'dev': '111', 'prod': '222', 'stg': '333'}
         self.calls = []
+        self.owner = {c['context']: c['account'] for c in clusters}
 
     def query(self, *args):
         self.calls.append(args)
@@ -87,6 +97,9 @@ class MultiAccountTests(unittest.TestCase):
             return 0, '{"Account":"%s","Arn":"arn:aws:sts::%s:assumed-role/Viewer/pi"}' % (account, account)
         if args[2] == 'new-eks':
             return 1, check.UNAUTHORIZED
+        if args[3:5] == ('auth', 'whoami'):
+            account = self.ids[self.owner[args[2]]]
+            return 0, 'arn:aws:sts::%s:assumed-role/Viewer/pi' % account
         return (0, 'yes') if args[7:9] == ('get', 'pods') else (1, 'no')
 
     def run_check(self, mode='enforce'):
@@ -113,6 +126,12 @@ class MultiAccountTests(unittest.TestCase):
         self.assertIn('AWS prod: identity mismatch', out)
         self.assertIn('Context prod-eks: SKIPPED', out)
         self.assertTrue(self.run_check('warn')[0])
+
+    def test_context_using_another_account_blocks(self):
+        self.owner['prod-eks'] = 'dev'  # kubeconfig sends prod-eks with dev credentials
+        ok, out = self.run_check()
+        self.assertFalse(ok)
+        self.assertIn('Context prod-eks: identity arn:aws:sts::111:assumed-role/Viewer/pi (expected Viewer in 222)', out)
 
     def test_unexpected_permission_blocks(self):
         original = self.query

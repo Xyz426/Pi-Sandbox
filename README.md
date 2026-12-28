@@ -262,7 +262,7 @@ Empty path lists keep these rules. Pi-Sandbox adds your paths to the Codex `:wor
 
 Enabled checks run inside the same sandbox on every invocation, including `--version` and `--continue`. Directory listing should be denied for `~/.aws`, `~/.kube`, `~/.ssh`; missing directories can return `UNKNOWN`. Disabled integrations are skipped. **No dedicated credential file at startup?** Cloud probes are skipped, even in `enforce`. An existing but unusable file fails the identity check.
 
-STS verifies identity, **not AWS delete permissions**. For EKS, expect Pod and log reads allowed in the configured context, and denial of Pod/Deployment/Service deletion, Deployment edits, Secret reads and Pod exec. Checks are a snapshot, not continuous enforcement. Manual checks never close an existing session.
+STS verifies identity, **not AWS delete permissions**. For EKS, expect `kubectl auth whoami` to return the agent role, Pod and log reads allowed in the configured context, and denial of Pod/Deployment/Service deletion, Deployment edits, Secret reads and Pod exec. Checks are a snapshot, not continuous enforcement. Manual checks never close an existing session.
 
 ## 7. Multiple accounts (optional)
 
@@ -305,7 +305,7 @@ duration_seconds = 1800
 5. **Host terminal A:** `pi-aws-login`. It verifies every account; failures are printed with the AWS CLI error and left out, the rest are published.
 6. **Terminal B in a project:** `pi-check`, then `pi`/`pi-safe`. Inside Pi always name the target: `aws --profile prod s3 ls`, `kubectl --context PROD-EKS get pods`. There is no default profile and no current context, so a bare command fails instead of reaching an unintended account.
 
-`pi-check` and preflight verify each published account and probe each cluster with `--context`. Accounts not published and clusters whose role has no access entry yet (`Unauthorized`) show `SKIPPED` and do not block `enforce`; an identity mismatch, `UNKNOWN` result or unexpected permission still does. Add accounts and clusters one by one; the single-account format keeps working unchanged.
+`pi-check` and preflight verify each published account. For each cluster they first confirm with `kubectl auth whoami` that it authenticates as that account's role (a context wired to the wrong account fails), then probe permissions with `--context`. Accounts not published and clusters whose role has no access entry yet (`Unauthorized`) show `SKIPPED` and do not block `enforce`; an identity mismatch, `UNKNOWN` result or unexpected permission still does. Add accounts and clusters one by one; the single-account format keeps working unchanged.
 
 ## Update, uninstall and troubleshooting
 

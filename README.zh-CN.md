@@ -264,7 +264,7 @@ users:
 
 启用后，每次启动（包括 `--version` 和 `--continue`）都在同一个沙箱内检查。预期禁止列出 `~/.aws`、`~/.kube`、`~/.ssh`，目录不存在可能返回 `UNKNOWN`。未启用的集成直接跳过。**启动时专用凭证文件不存在，哪怕是 `enforce`，也会跳过云检查。** 文件存在但身份无法验证则判定失败。
 
-STS 只验证身份，**不检查 AWS 删除权限**。EKS 预期在配置的 Context 中允许读取 Pod 和日志；拒绝删除 Pod、Deployment、Service，修改或更新 Deployment，读取或列出 Secrets，以及 Pod exec。检查只是当前快照，不持续拦截。手动检查不会关闭已有会话。
+STS 只验证身份，**不检查 AWS 删除权限**。EKS 预期 `kubectl auth whoami` 返回 Agent 角色，在配置的 Context 中允许读取 Pod 和日志；拒绝删除 Pod、Deployment、Service，修改或更新 Deployment，读取或列出 Secrets，以及 Pod exec。检查只是当前快照，不持续拦截。手动检查不会关闭已有会话。
 
 ## 7. 多账户（可选）
 
@@ -307,7 +307,7 @@ duration_seconds = 1800
 5. **普通终端 A：** 运行 `pi-aws-login`。逐个校验账户；失败的账户连同 AWS CLI 报错一起打印并跳过，其余照常发布。
 6. **项目终端 B：** 运行 `pi-check`，再运行 `pi`/`pi-safe`。在 Pi 内必须明确指定目标：`aws --profile prod s3 ls`、`kubectl --context PROD-EKS get pods`。没有默认 Profile，也没有 current-context，漏写时直接失败，不会误连到其他账户。
 
-`pi-check` 和启动检查会校验每个已发布的账户，并用 `--context` 逐个检查集群。未发布的账户，以及角色尚未获得 Access Entry 的集群（`Unauthorized`），显示 `SKIPPED`，不会阻止 `enforce`；身份不符、`UNKNOWN` 或权限不符合预期仍会阻止启动。可以逐个添加账户和集群；原有单账户格式无需修改。
+`pi-check` 和启动检查会校验每个已发布的账户。每个集群先用 `kubectl auth whoami` 确认其身份是对应账户的角色（context 接错账户会判定失败），再用 `--context` 检查权限。未发布的账户，以及角色尚未获得 Access Entry 的集群（`Unauthorized`），显示 `SKIPPED`，不会阻止 `enforce`；身份不符、`UNKNOWN` 或权限不符合预期仍会阻止启动。可以逐个添加账户和集群；原有单账户格式无需修改。
 
 ## 更新、卸载与排错
 

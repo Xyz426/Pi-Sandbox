@@ -11,7 +11,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from common import PRIVATE, ROOT, accounts, clusters, load, multi, sandbox
-from refresh import verify
+from refresh import matches_role, verify
 
 
 def decision(code, text):
@@ -57,8 +57,14 @@ def identity(aws, tools, account):
     return 'OK'
 
 
-def probes(tools, cluster):
-    base = (tools['kubectl'], '--context', cluster['context'], 'auth', 'can-i', '-n', cluster['namespace'])
+def probes(tools, cluster, account):
+    cli, context = tools['kubectl'], cluster['context']
+    code, user = query(cli, '--context', context, 'auth', 'whoami', '-o', 'jsonpath={.status.userInfo.username}')
+    if user == UNAUTHORIZED:
+        return None  # The role has no access entry on this cluster yet.
+    if code or not matches_role(account, user):
+        return user or 'UNKNOWN'  # Authenticated, but not as this account's restricted role.
+    base = (cli, '--context', context, 'auth', 'can-i', '-n', cluster['namespace'])
     answers = [(action, query(*base, *action.split())) for action in ALLOWED + DENIED]
     if any(text == UNAUTHORIZED for _, (_, text) in answers):
         return None  # The role has no access entry on this cluster yet.
@@ -106,8 +112,10 @@ def check(cfg, tools, startup=False):
     if not kube['enabled']:
         return ok
     ready = [c for c in clusters(kube) if results.get(c['account']) == 'OK']
+    by_name = {a['name']: a for a in accts}
     with ThreadPoolExecutor(max_workers=8) as pool:
-        found = dict(zip([c['context'] for c in ready], pool.map(lambda c: probes(tools, c), ready)))
+        found = dict(zip([c['context'] for c in ready],
+                         pool.map(lambda c: probes(tools, c, by_name[c['account']]), ready)))
     for cluster in clusters(kube):
         name = cluster['context']
         if name not in found:
@@ -115,6 +123,11 @@ def check(cfg, tools, startup=False):
             continue
         if found[name] is None:
             print(f'Context {name}: SKIPPED (Unauthorized: no EKS access entry for this role)')
+            continue
+        if isinstance(found[name], str):
+            account = by_name[cluster['account']]
+            print(f"Context {name}: identity {found[name]} (expected {account['role_name']} in {account['account_id']})")
+            ok = False
             continue
         print(f"Context {name}, namespace: {cluster['namespace']}")
         for action, result in found[name]:
