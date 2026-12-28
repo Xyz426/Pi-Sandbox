@@ -1,13 +1,26 @@
 {
   "preflight": "enforce",
   "pi": {
-    "model": null,
-    "clipboard_osc52": false
+    "model": "openai/gpt-6.3-astra",
+    "clipboard_osc52": true
   },
   "sandbox": {
     "network_access": true,
-    "deny_read": ["~/.netrc", "~/.config/gh", "~/.docker/config.json"],
-    "extra_read_only": ["~/Library/LaunchAgents"],
+    "deny_read": [
+      "~/.docker/config.json",
+      "~/.config/gh",
+      "~/.config/gcloud",
+      "~/.azure",
+      "~/.netrc",
+      "~/.zsh_history",
+      "~/.bash_history",
+      "~/.codex/auth.json"
+    ],
+    "extra_read_only": [
+      "~/.codex/packages",
+      "~/.hermes/node",
+      "~/Library/LaunchAgents"
+    ],
     "extra_writable": []
   },
   "aws": {

@@ -190,13 +190,26 @@ users:
 {
   "preflight": "enforce",
   "pi": {
-    "model": null,
-    "clipboard_osc52": false
+    "model": "openai/gpt-6.3-astra",
+    "clipboard_osc52": true
   },
   "sandbox": {
     "network_access": true,
-    "deny_read": ["~/.netrc", "~/.config/gh", "~/.docker/config.json"],
-    "extra_read_only": ["~/Library/LaunchAgents"],
+    "deny_read": [
+      "~/.docker/config.json",
+      "~/.config/gh",
+      "~/.config/gcloud",
+      "~/.azure",
+      "~/.netrc",
+      "~/.zsh_history",
+      "~/.bash_history",
+      "~/.codex/auth.json"
+    ],
+    "extra_read_only": [
+      "~/.codex/packages",
+      "~/.hermes/node",
+      "~/Library/LaunchAgents"
+    ],
     "extra_writable": []
   },
   "aws": {
@@ -226,6 +239,20 @@ users:
 | `account_id`、`role_name`、`region` | 目标账号的 12 位字符串、角色名（不是 ARN）、业务资源区域。 |
 | `session_hours`、`refresh_minutes` | 本地刷新窗口（小时）、最长检查间隔（分钟）。不同于 STS 单次有效期 `duration_seconds`。 |
 | `context`、`namespace` | 预期的当前上下文和检查范围，不授予权限。 |
+
+### 内置沙箱权限
+
+即使路径列表为空，以下规则仍然生效。Pi-Sandbox 在 Codex `:workspace` 策略上叠加用户配置，不必重复填写内置路径。
+
+| 路径 | 权限 |
+| --- | --- |
+| 当前工作区 | 可读写，受 Codex 自身限制 |
+| `~/.aws`、`~/.kube`、`~/.ssh` | 禁止访问 |
+| `~/.config/pi-safe`、`~/.local/bin` | 只读 |
+| `~/.pi/agent` | 可读写，用于共享会话、OAuth 和文件锁，下列路径除外 |
+| `~/.pi/agent` 下的 `bin/`、`extensions/`、`git/`、`install/`、`skills/`、`settings.json` | 只读 |
+
+若没有示例模型的使用权限，把 `model` 改为 `null`。`~/.hermes/node` 请按实际 Node 安装位置调整。禁读凭证目录可能影响 Docker、GitHub、Google Cloud 和 Azure CLI 登录。示例开启了 OSC 52 剪贴板写入请求，请仅在可信终端使用。
 
 ## 6. 日常使用与验证
 

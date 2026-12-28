@@ -188,13 +188,26 @@ For local use keep the installed defaults. For AWS only set `kubernetes.enabled`
 {
   "preflight": "enforce",
   "pi": {
-    "model": null,
-    "clipboard_osc52": false
+    "model": "openai/gpt-6.3-astra",
+    "clipboard_osc52": true
   },
   "sandbox": {
     "network_access": true,
-    "deny_read": ["~/.netrc", "~/.config/gh", "~/.docker/config.json"],
-    "extra_read_only": ["~/Library/LaunchAgents"],
+    "deny_read": [
+      "~/.docker/config.json",
+      "~/.config/gh",
+      "~/.config/gcloud",
+      "~/.azure",
+      "~/.netrc",
+      "~/.zsh_history",
+      "~/.bash_history",
+      "~/.codex/auth.json"
+    ],
+    "extra_read_only": [
+      "~/.codex/packages",
+      "~/.hermes/node",
+      "~/Library/LaunchAgents"
+    ],
     "extra_writable": []
   },
   "aws": {
@@ -224,6 +237,20 @@ For local use keep the installed defaults. For AWS only set `kubernetes.enabled`
 | `account_id`, `role_name`, `region` | Target account as a string, role name (not ARN) and workload region. |
 | `session_hours`, `refresh_minutes` | Local refresh window (hours) and maximum check interval (minutes), not STS lifetime. |
 | `context`, `namespace` | Expected current context and probe scope, not permission grants. |
+
+### Built-in sandbox permissions
+
+Empty path lists keep these rules. Pi-Sandbox adds your paths to the Codex `:workspace` profile; you don't need to repeat the built-ins.
+
+| Paths | Access |
+| --- | --- |
+| Current workspace | Read/write, subject to Codex restrictions |
+| `~/.aws`, `~/.kube`, `~/.ssh` | Denied |
+| `~/.config/pi-safe`, `~/.local/bin` | Read-only |
+| `~/.pi/agent` | Read/write for shared sessions, OAuth and locks, except below |
+| `bin/`, `extensions/`, `git/`, `install/`, `skills/`, `settings.json` under `~/.pi/agent` | Read-only |
+
+If the example model is unavailable, set `model` to `null`. Adjust `~/.hermes/node` to your Node installation. Blocking credential paths can prevent Docker, GitHub, Google Cloud and Azure CLI logins. The example enables OSC 52 writes; use only with a trusted terminal.
 
 ## 6. Daily use and verification
 
