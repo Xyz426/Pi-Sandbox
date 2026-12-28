@@ -4,6 +4,25 @@
 
 Run [Pi](https://github.com/earendil-works/pi) inside the macOS Codex sandbox. Pi keeps your login, sessions, skills and extensions, but cannot read `~/.aws`, `~/.kube` or `~/.ssh`. Optionally it gets **read-only** AWS and EKS access through a restricted role, across one or many accounts. No Docker, daemon or pip packages.
 
+## Why Pi-Sandbox?
+
+[Pi](https://github.com/earendil-works/pi) leaves permission prompts and sandboxing to extensions and external tools. After evaluating several options, we chose OpenAI’s [Codex Sandbox](https://developers.openai.com/codex/permissions) rather than maintaining our own macOS sandbox policy. Neither Pi nor Codex needs patching.
+
+## What does Pi-Sandbox add to local sandboxing?
+
+A sandbox can block access to a credential file, but it cannot make an administrator role read-only. **Pi-Sandbox adds optional AWS identity management and EKS permission checks** so agents can work with cloud resources without using your administrator credentials.
+
+| Capability | [Claude Code Bash sandbox](https://code.claude.com/docs/en/sandboxing) | Codex Sandbox | Pi-Sandbox |
+| --- | --- | --- | --- |
+| Filesystem and network controls | Yes | Yes | Via Codex |
+| Block `~/.aws`, `~/.kube` and `~/.ssh` | Configurable | Configurable | By default |
+| Verify the AWS account and role, refresh temporary credentials | — | — | `pi-aws-login` |
+| Check the EKS context and Kubernetes permissions | — | — | `pi-check` and optional startup checks |
+
+This comparison covers local CLI sandboxes only. A dash means the sandbox itself does not manage this task; external tools and enterprise integrations are outside the comparison.
+
+## How it works
+
 ```text
 Host terminal                                          Sandbox (Pi)
 ~/.aws/config  ─ pi-aws-login ─ verify role ─→ credentials ────→ aws --profile <account>
