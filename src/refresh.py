@@ -11,27 +11,35 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, load
+from common import ROOT, load, profiles
+
+
+def matches_role(aws, arn):
+    prefix = f"arn:aws:sts::{aws['account_id']}:assumed-role/{aws['role_name']}/"
+    return isinstance(arn, str) and arn.startswith(prefix) and len(arn) > len(prefix)
 
 
 def verify(aws, identity):
-    prefix = f"arn:aws:sts::{aws['account_id']}:assumed-role/{aws['role_name']}/"
-    if identity['Account'] != aws['account_id'] or not identity['Arn'].startswith(prefix):
+    if identity['Account'] != aws['account_id'] or not matches_role(aws, identity['Arn']):
         raise ValueError('Unexpected AWS identity')
 
 
-def publish(dest, creds):
+def atomic_write(dest, text):
     out = tempfile.NamedTemporaryFile(dir=dest.parent, mode='w', delete=False)
     path = Path(out.name)
     try:
         with out:
-            out.write('[default]\n')
-            for key, field in [('access_key_id', 'AccessKeyId'), ('secret_access_key', 'SecretAccessKey'),
-                               ('session_token', 'SessionToken')]:
-                out.write(f'aws_{key} = {creds[field]}\n')
+            out.write(text)
         os.replace(path, dest)
     finally:
         path.unlink(missing_ok=True)
+
+
+def publish(dest, batch):
+    atomic_write(dest, ''.join(
+        f"[{name}]\naws_access_key_id = {c['AccessKeyId']}\n"
+        f"aws_secret_access_key = {c['SecretAccessKey']}\naws_session_token = {c['SessionToken']}\n"
+        for name, c in batch.items()))
 
 
 def fetch(cli, aws, env):
@@ -64,17 +72,25 @@ def run(root, aws, cli):
         # Only the lock owner may remove shared credentials.
         try:
             dest.unlink(missing_ok=True)
-            subprocess.run([cli, 'sso', 'login', '--profile', aws['sso_profile']], env=env, check=True)
+            items = profiles(aws)
+            if 'profiles' in aws:
+                login = ['--sso-session', aws['sso_session']]
+                regions = ''.join(f"[profile {name}]\nregion = {p['region']}\n" for name, p in items.items())
+                atomic_write(root / 'aws-config', regions)
+            else:
+                login = ['--profile', aws['sso_profile']]
+            subprocess.run([cli, 'sso', 'login', *login], env=env, check=True)
             end = time.time() + duration
             while time.time() < end:
-                creds = fetch(cli, aws, env)
-                expiry = datetime.fromisoformat(creds['Expiration'].replace('Z', '+00:00'))
+                batch = {name: fetch(cli, p, env) for name, p in items.items()}
+                expiry = min(datetime.fromisoformat(c['Expiration'].replace('Z', '+00:00'))
+                             for c in batch.values())
                 if not expiry.tzinfo or expiry.timestamp() - time.time() <= 300:
                     raise ValueError('Credentials expire too soon')
                 if time.time() >= end:
                     break
-                publish(dest, creds)
-                print(f"Verified {aws['role_name']}; credentials expire {expiry}. Ctrl+C to stop.")
+                publish(dest, batch)
+                print(f"Verified {', '.join(items)}; earliest expiry {expiry}. Ctrl+C to stop.")
                 wake = min(end, expiry.timestamp() - 300, time.time() + interval)
                 time.sleep(max(0, wake - time.time()))
         finally:

@@ -9,8 +9,8 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PRIVATE, ROOT, load, sandbox
-from refresh import verify
+from common import PRIVATE, ROOT, load, profiles, sandbox
+from refresh import matches_role, verify
 
 
 def decision(code, text):
@@ -49,29 +49,42 @@ def check(cfg, tools, startup=False):
         except OSError:
             print('Agent credentials UNKNOWN')
             return False
-    code, text = query(tools['aws'], 'sts', 'get-caller-identity', '--output', 'json')
-    if code:
-        print('AWS identity UNKNOWN')
-        return False
-    try:
-        verify(aws, json.loads(text))
-    except (KeyError, TypeError, ValueError):
-        print('AWS identity mismatch or invalid response')
-        return False
-    print(f"AWS role: {aws['role_name']} (identity only)")
-    if not kube['enabled']:
+    for name, p in profiles(aws).items():
+        code, text = query(tools['aws'], 'sts', 'get-caller-identity', '--output', 'json', '--profile', name)
+        try:
+            verify(p, json.loads(text) if not code else {})
+            print(f"AWS {name}: {p['account_id']} / {p['role_name']} (identity only)")
+        except (KeyError, TypeError, ValueError, AttributeError):
+            print(f'AWS {name}: identity mismatch or UNKNOWN')
+            ok = False
+    if not kube['enabled'] or not ok:
         return ok
-    cli, ns = tools['kubectl'], kube['namespace']
-    if query(cli, 'config', 'current-context') != (0, kube['context']):
-        print('Kubernetes context mismatch or unavailable')
+    cli = tools['kubectl']
+    default = kube.get('default_context') if 'contexts' in kube else kube['context']
+    if query(cli, 'config', 'current-context') != (0, default):
+        print(f'Expected Kubernetes current-context: {default}')
         return False
-    print(f"Context: {kube['context']}, namespace: {ns}")
+    for name, ctx in kube.get('contexts', {default: kube}).items():
+        print(f"Context: {name}, namespace: {ctx['namespace']}")
+        if 'contexts' in kube:
+            p = aws['profiles'][ctx['aws_profile']]
+            code, user = query(cli, 'auth', 'whoami', '--context', name, '-o', 'jsonpath={.status.userInfo.username}')
+            if code or not matches_role(p, user):
+                print(f"Expected EKS role for {ctx['aws_profile']}; identity mismatch or UNKNOWN")
+                ok = False
+                continue
+        ok &= permissions(cli, name, ctx['namespace'])
+    return ok
+
+
+def permissions(cli, context, ns):
+    ok = True
     allowed = ('get pods', 'get pods --subresource=log')
     denied = ('delete pods', 'delete deployments.apps', 'delete services', 'patch deployments.apps',
               'update deployments.apps', 'get secrets', 'list secrets', 'create pods --subresource=exec')
 
     def probe(action):
-        return action, decision(*query(cli, 'auth', 'can-i', '-n', ns, *action.split()))
+        return action, decision(*query(cli, 'auth', 'can-i', '-n', ns, *action.split(), '--context', context))
 
     with ThreadPoolExecutor(max_workers=4) as pool:
         for action, result in pool.map(probe, allowed + denied):

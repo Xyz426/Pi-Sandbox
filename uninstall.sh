@@ -25,7 +25,7 @@ for pair in pi-safe:launcher pi-aws-login:refresh pi-check:check; do
     link="$HOME/.local/bin/${pair%:*}"
     if [ "$(readlink "$link" || true)" = "$root/${pair#*:}.py" ]; then rm "$link"; fi
 done
-for file in launcher.py refresh.py check.py common.py tools.json credentials; do
+for file in launcher.py refresh.py check.py common.py tools.json credentials aws-config; do
     rm -f "$root/$file"
 done
 echo "User configuration retained in $root"

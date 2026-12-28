@@ -35,6 +35,8 @@ aws eks associate-access-policy --profile company-sso --region us-east-1 \
 
 ## 2. Generate an isolated kubeconfig / 独立配置
 
+Multiple contexts: **set** each user's `AWS_PROFILE` instead of removing it. Follow [these steps](../README.md#multiple-environments) instead of §§2–3. 多环境请改用[多集群步骤](../README.zh-CN.md#多环境配置)，不要删除 `AWS_PROFILE`。
+
 Use a fresh file and the agent profile with `eks:DescribeCluster`. In a host terminal run:
 
 ```sh

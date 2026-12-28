@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -9,17 +10,72 @@ PRIVATE = ('.aws', '.kube', '.ssh')
 PROTECTED = (*PRIVATE, '.config/pi-safe', '.local/bin', '.pi')
 
 
+def profiles(aws):
+    return aws.get('profiles', {'default': aws})
+
+
+def validate_cloud(aws, kube):
+    if not aws['enabled']:
+        if kube['enabled']:
+            raise ValueError('EKS requires AWS')
+        return
+    multi = 'profiles' in aws
+    items = profiles(aws)
+    if multi and (aws.get('default_profile') not in items or not aws.get('sso_session')):
+        raise ValueError('Set sso_session and a valid default_profile')
+    if not multi and not aws.get('sso_profile'):
+        raise ValueError('Set sso_profile')
+    for name, p in items.items():
+        if not (re.fullmatch(r'[\w][\w.-]*', name, re.ASCII) and name != 'DEFAULT'
+                and re.fullmatch(r'[a-z0-9-]+', p.get('region', ''))
+                and re.fullmatch(r'[0-9]{12}', p.get('account_id', ''))
+                and p.get('agent_profile') and p.get('role_name')):
+            raise ValueError(f'Invalid AWS profile: {name}')
+    if not kube['enabled']:
+        return
+    if not multi:
+        if 'contexts' in kube or not kube.get('context') or not kube.get('namespace'):
+            raise ValueError('Set context and namespace for single-profile AWS')
+        return
+    contexts = kube.get('contexts', {})
+    if kube.get('default_context') not in contexts:
+        raise ValueError('Set a valid default_context')
+    for name, context in contexts.items():
+        if not name or context.get('aws_profile') not in items or not context.get('namespace'):
+            raise ValueError(f'Invalid Kubernetes context: {name}')
+
+
+def validate_contexts(kube, data):
+    if data.get('current-context') != kube['default_context']:
+        raise ValueError('Set sandbox-kubeconfig current-context to default_context')
+    contexts = {c['name']: c['context'] for c in data.get('contexts') or []}
+    users = {u['name']: u['user'] for u in data.get('users') or []}
+    for name, target in kube['contexts'].items():
+        user = users.get(contexts.get(name, {}).get('user'), {})
+        env = user.get('exec', {}).get('env') or []
+        if [e['value'] for e in env if e['name'] == 'AWS_PROFILE'] != [target['aws_profile']]:
+            raise ValueError(f'Check context, user and exec AWS_PROFILE for {name}')
+
+
 def load():
     cfg = json.loads((ROOT / 'config.json').read_text())
     tools = json.loads((ROOT / 'tools.json').read_text())
     aws, kube = cfg['aws'], cfg['kubernetes']
-    if aws['enabled']:
-        required = ('region', 'account_id', 'role_name', 'agent_profile', 'sso_profile')
-        if not tools['aws'] or not all(aws[k] for k in required):
-            sys.exit('Configure AWS and rerun install.sh if AWS CLI is missing.')
-    if kube['enabled'] and not (aws['enabled'] and tools['kubectl'] and kube['context']
-                                and kube['namespace'] and (ROOT / 'sandbox-kubeconfig').is_file()):
-        sys.exit('EKS requires AWS, kubectl, context, namespace and sandbox-kubeconfig.')
+    try:
+        validate_cloud(aws, kube)
+    except (ValueError, TypeError, AttributeError) as error:
+        sys.exit(f'Invalid cloud configuration: {error}')
+    if aws['enabled'] and not tools['aws']:
+        sys.exit('Install AWS CLI and rerun install.sh.')
+    if kube['enabled'] and not (tools['kubectl'] and (ROOT / 'sandbox-kubeconfig').is_file()):
+        sys.exit('EKS requires kubectl and sandbox-kubeconfig.')
+    if kube['enabled'] and 'contexts' in kube and not os.getenv('PI_SAFE_ACTIVE'):
+        try:
+            data = subprocess.check_output([tools['kubectl'], '--kubeconfig', str(ROOT / 'sandbox-kubeconfig'),
+                                            'config', 'view', '-o', 'json'], timeout=10)
+            validate_contexts(kube, json.loads(data))
+        except (ValueError, OSError, subprocess.SubprocessError) as error:
+            sys.exit(f'Invalid sandbox-kubeconfig: {error}')
     return cfg, tools
 
 
@@ -62,8 +118,11 @@ def environment(cfg, root):
                AWS_SHARED_CREDENTIALS_FILE=os.devnull, KUBECONFIG=os.devnull,
                PI_SAFE_ACTIVE='1')
     if aws['enabled']:
-        env.update(AWS_REGION=aws['region'], AWS_DEFAULT_REGION=aws['region'],
-                   AWS_SHARED_CREDENTIALS_FILE=str(root / 'credentials'))
+        env['AWS_SHARED_CREDENTIALS_FILE'] = str(root / 'credentials')
+        if 'profiles' in aws:
+            env.update(AWS_PROFILE=aws['default_profile'], AWS_CONFIG_FILE=str(root / 'aws-config'))
+        else:
+            env.update(AWS_REGION=aws['region'], AWS_DEFAULT_REGION=aws['region'])
     if cfg['kubernetes']['enabled']:
         env['KUBECONFIG'] = str(root / 'sandbox-kubeconfig')
     if cfg['pi']['clipboard_osc52']:

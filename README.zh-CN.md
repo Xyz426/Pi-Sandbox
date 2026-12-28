@@ -33,6 +33,8 @@ pi-safe --version
 
 切换到要编辑的项目目录，别在用户主目录启动。执行 `pi-safe` 或 `pi-safe --continue`，原生 Pi 参数会继续传递。项目终端可以执行 `pi-check`，Pi 内使用 `!pi-check`。**只做本地开发，到这里就安装好了。**
 
+使用多个账号或集群时，请先看[多环境配置](#多环境配置)，再按第 3–5 步操作。
+
 ## 3. AWS：创建专用 IAM Role 并配置两个 Profile
 
 `AI-Agent-ReadOnly` 是示例中**由你或管理员创建**的角色，不是 AWS 自带的角色。无需新建 SSO 用户或长期密钥。以下均为占位值。示例假定同一账号；如果跨账号，SSO 和信任策略填写来源账号，Agent 角色和 EKS 使用目标账号。
@@ -253,6 +255,42 @@ users:
 | `~/.pi/agent` 下的 `bin/`、`extensions/`、`git/`、`install/`、`skills/`、`settings.json` | 只读 |
 
 若没有示例模型的使用权限，把 `model` 改为 `null`。`~/.hermes/node` 请按实际 Node 安装位置调整。禁读凭证目录可能影响 Docker、GitHub、Google Cloud 和 Azure CLI 登录。示例开启了 OSC 52 剪贴板写入请求，请仅在可信终端使用。
+
+### 多环境配置
+
+用[多环境模板](config/config.multi-env.example.json)替代单账号示例。**每个沙箱会话都能使用全部已配置身份**，不限于 `default_profile`。调整配置前先停止 Pi 和 `pi-aws-login`。
+
+1. **宿主机 AWS（第 3 步）：** 保留一个 `[sso-session company]`，每个账号各配一组来源和受限 Profile，例如 `company-dev` → `agent-dev`、`company-staging` → `agent-staging`、`company-prod` → `agent-prod`。分别调整 `sso_account_id`、`source_profile`、`role_arn` 和区域。所有来源都用 `sso_session = company`，逐一核对目标 ARN。
+2. **EKS（第 4 步，可选）：** 每个集群单独授权。用以下命令替代第 4.2 步，创建全新的专用文件。按实际情况替换集群名和区域。每个用户的 `AWS_PROFILE` 都要指向沙箱内的名称，而非宿主机 Profile。仍需按第 4.2 步把每处 `command: aws` 改成可信绝对路径。
+
+```sh
+(
+  set -eu
+  umask 077
+  file="$HOME/.config/pi-safe/sandbox-kubeconfig"
+  if [ -e "$file" ] || [ -L "$file" ]; then echo 'File exists; review it first.'; exit 1; fi
+  add_cluster() {
+    aws eks update-kubeconfig --profile "$1" --region "$2" --name "$3" \
+      --alias "$4" --user-alias "$4" --kubeconfig "$file"
+    kubectl --kubeconfig "$file" config set-credentials "$4" --exec-env="AWS_PROFILE=$5"
+  }
+  add_cluster agent-dev us-east-1 example-qa qa-agent dev
+  add_cluster agent-dev us-east-1 example-console console-agent dev
+  add_cluster agent-staging us-east-1 example-staging staging-agent staging
+  add_cluster agent-prod us-west-2 example-prod prod-agent prod
+  kubectl --kubeconfig "$file" config use-context qa-agent
+)
+```
+
+3. **Pi-Sandbox（第 5 步）：** 参照模板编辑 `config.json`。`sso_session` 对应宿主机的会话名，`agent_profile` 对应宿主机受限 Profile，`profiles` 下的键名才是沙箱内名称。删除不用的条目。`default_context` 必须与专用文件当前 Context 一致，`namespace` 只指定检查范围。不使用 EKS 时设置 `kubernetes.enabled` 为 `false`。
+4. **验证（第 6 步）：** 运行一次 `pi-aws-login`，全部角色校验成功才替换 `credentials`。`aws-config` 只保存各 Profile 的区域。刷新失败会清除共享凭证。多集群检查要求 `kubectl auth whoami` 返回预期的 STS 角色 ARN；自定义用户名可能导致 `enforce` 拒绝启动。
+
+在 Pi 中显式指定环境，不自动识别：
+
+```sh
+!aws sts get-caller-identity --profile staging
+!kubectl --context staging-agent get pods -n default
+```
 
 ## 6. 日常使用与验证
 

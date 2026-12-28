@@ -4,6 +4,8 @@ Skip this page for local development. Pi-Sandbox never creates IAM resources. Us
 
 仅在宿主机操作。示例账号、区域和名称均需替换。如果已有专用角色，核对权限后从第 2 步开始。没有 IAM 管理权限时请联系管理员，不要改用管理员角色作为 Agent 身份。
 
+Multiple accounts: share one named SSO session and configure a target role per account. [Setup](../README.md#multiple-environments) · [多账号配置](../README.zh-CN.md#多环境配置)
+
 ## 0. Host login / 宿主机登录
 
 Run `aws configure sso --profile company-sso` or reuse an approved profile. Below is a sanitized `~/.aws/config` example, **not** a replacement for your file. The SSO region is where Identity Center runs, not necessarily the region hosting EKS. The example uses one account; in a cross-account setup use the source account here and in trust, and the target account for the agent role.

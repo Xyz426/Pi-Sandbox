@@ -55,7 +55,8 @@ class SandboxTests(unittest.TestCase):
 
     def test_private_file(self):
         dest = self.root / 'credentials'
-        refresh.publish(dest, {'AccessKeyId': 'demo', 'SecretAccessKey': 'test', 'SessionToken': 'temp'})
+        refresh.publish(dest, {'default': {'AccessKeyId': 'demo', 'SecretAccessKey': 'test', 'SessionToken': 'temp'}})
+        self.assertTrue(dest.read_text().startswith('[default]\n'))
         self.assertEqual(dest.stat().st_mode & 0o777, 0o600)
         self.assertIn('aws_session_token = temp', dest.read_text())
 

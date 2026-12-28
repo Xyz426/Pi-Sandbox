@@ -33,6 +33,8 @@ Persist the PATH export if needed. No sudo. The installer copies scripts, saves 
 
 Change to the project you want to edit, not your home directory. Run `pi-safe` or `pi-safe --continue`. Pi arguments are forwarded. Use `pi-check` in a project terminal or `!pi-check` inside Pi. **No AWS account? You're done.**
 
+For multiple accounts or clusters, read [Multiple environments](#multiple-environments) before steps 3–5.
+
 ## 3. AWS: create a dedicated IAM role and two profiles
 
 `AI-Agent-ReadOnly` is an example role **you or your administrator create**, not an AWS default. No new SSO user or long-lived key is required. All values below are placeholders. The example uses one account. For cross-account access, use the source account in the SSO profile and trust policy, the target account for the agent role and EKS.
@@ -251,6 +253,42 @@ Empty path lists keep these rules. Pi-Sandbox adds your paths to the Codex `:wor
 | `bin/`, `extensions/`, `git/`, `install/`, `skills/`, `settings.json` under `~/.pi/agent` | Read-only |
 
 If the example model is unavailable, set `model` to `null`. Adjust `~/.hermes/node` to your Node installation. Blocking credential paths can prevent Docker, GitHub, Google Cloud and Azure CLI logins. The example enables OSC 52 writes; use only with a trusted terminal.
+
+### Multiple environments
+
+Use [config.multi-env.example.json](config/config.multi-env.example.json) instead of the single-account example. **Every sandbox session can use every listed identity**, not just `default_profile`. Stop Pi and `pi-aws-login` before changing profiles.
+
+1. **Host AWS (§3):** keep one `[sso-session company]`. Repeat the source/agent pair for each account, e.g. `company-dev` → `agent-dev`, `company-staging` → `agent-staging`, `company-prod` → `agent-prod`. Update `sso_account_id`, `source_profile`, `role_arn` and region. Each source uses `sso_session = company`. Verify each target ARN.
+2. **EKS (§4, optional):** authorize each cluster separately. Instead of §4.2, run the block below with a fresh dedicated file. Replace cluster names and regions. Each user needs its own sandbox `AWS_PROFILE`, not the host profile. As in §4.2, set each `command: aws` to the trusted absolute path.
+
+```sh
+(
+  set -eu
+  umask 077
+  file="$HOME/.config/pi-safe/sandbox-kubeconfig"
+  if [ -e "$file" ] || [ -L "$file" ]; then echo 'File exists; review it first.'; exit 1; fi
+  add_cluster() {
+    aws eks update-kubeconfig --profile "$1" --region "$2" --name "$3" \
+      --alias "$4" --user-alias "$4" --kubeconfig "$file"
+    kubectl --kubeconfig "$file" config set-credentials "$4" --exec-env="AWS_PROFILE=$5"
+  }
+  add_cluster agent-dev us-east-1 example-qa qa-agent dev
+  add_cluster agent-dev us-east-1 example-console console-agent dev
+  add_cluster agent-staging us-east-1 example-staging staging-agent staging
+  add_cluster agent-prod us-west-2 example-prod prod-agent prod
+  kubectl --kubeconfig "$file" config use-context qa-agent
+)
+```
+
+3. **Pi-Sandbox (§5):** edit `config.json` using the template. Match `sso_session` to the host session and each `agent_profile` to a host target. Keys under `profiles` are sandbox names. Remove unused entries. Set `default_context` to the file's current context; `namespace` scopes checks only. For AWS alone set `kubernetes.enabled` to `false`.
+4. **Verify (§6):** one `pi-aws-login` verifies all roles before replacing `credentials`. `aws-config` holds only per-profile regions. A failed refresh removes shared credentials. Multi-context checks require `kubectl auth whoami` to return the expected STS role ARN; custom usernames may fail `enforce`.
+
+Inside Pi, use explicit selectors; no automatic environment routing:
+
+```sh
+!aws sts get-caller-identity --profile staging
+!kubectl --context staging-agent get pods -n default
+```
 
 ## 6. Daily use and verification
 
