@@ -1,0 +1,20 @@
+{
+  "pi": {"model": null, "clipboard_osc52": false},
+  "sandbox": {
+    "network_access": true,
+    "deny_read": [],
+    "extra_read_only": [],
+    "extra_writable": []
+  },
+  "aws": {
+    "enabled": false,
+    "sso_profile": "",
+    "agent_profile": "",
+    "account_id": "",
+    "role_name": "",
+    "region": "",
+    "session_hours": 4,
+    "refresh_minutes": 8
+  },
+  "kubernetes": {"enabled": false, "context": "", "namespace": "default"}
+}
