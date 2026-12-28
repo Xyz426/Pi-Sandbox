@@ -15,7 +15,7 @@ Host: ~/.aws/config → pi-aws-login → STS role check → temporary credential
 
 ## 1. Install on macOS
 
-Use a trusted terminal, not Pi. Install Xcode Command Line Tools (`xcode-select --install` if needed), [Pi](https://github.com/earendil-works/pi) with a working model login and [Codex CLI](https://developers.openai.com/codex/cli/). Check `/usr/bin/python3` ≥ 3.9 and `codex sandbox --help` for `-P`. For cloud use, also install [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and, for EKS, [kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl-macos/). Reinstall after adding or moving tools. [Migrating an old manual install?](docs/troubleshooting.md)
+Use a trusted terminal, not Pi. Install Xcode Command Line Tools (`xcode-select --install` if needed), [Pi](https://github.com/earendil-works/pi) with a working model login and [Codex CLI](https://developers.openai.com/codex/cli/). Check `/usr/bin/python3` ≥ 3.9 and `codex sandbox --help` for `-P`. For cloud use, also install [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and, for EKS, [kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl-macos/). Reinstall after adding or moving tools.
 
 ```sh
 git clone https://github.com/Xyz426/Pi-Sandbox.git
@@ -245,7 +245,7 @@ STS verifies identity, **not AWS delete permissions**. For EKS, expect the confi
 
 Stop sessions first. From a trusted checkout, `git pull --ff-only && ./install.sh` refreshes scripts and paths, keeping configuration and override mode. `./uninstall.sh` removes managed commands, scripts and shared credentials, not user settings, kubeconfig or IAM/EKS grants. To revert override, uninstall, reinstall without the flag, then start a new shell.
 
-- Command missing: verify PATH, `tools.json` and `type -a pi`. An unmanaged installation must be [migrated](docs/troubleshooting.md) first.
+- Command missing: verify PATH, `tools.json` and `type -a pi`. See [troubleshooting](docs/troubleshooting.md).
 - `Clipboard unavailable`: use `pi-safe --tui-mode regular` or enable OSC 52 and terminal writes. In iTerm2 keep clipboard reads on Ask Each Time.
 - AWS identity failure: stop and check §3. Kubernetes error: check [EKS access](docs/eks-setup.md), network, the context and `exec.env`. Never log in as admin inside Pi.
 - Offline tests: `/usr/bin/python3 -m unittest discover -s tests -v` on macOS with Pi and Codex installed.

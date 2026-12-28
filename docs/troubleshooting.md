@@ -1,16 +1,10 @@
-# Migration / 旧版迁移
+# Troubleshooting / 常见问题
 
-The installer rejects unmanaged directories and conflicting links. Never force replacement. Stop `pi-aws-login` and Pi first. Confirm the old commands are your own symlinks and inspect their targets. Keep a private backup outside the repo. Do not migrate credentials, locks or old scripts.
+## Installation directory already exists / 安装目录已存在
 
-手工安装版：先退出全部会话，检查 `ls -l ~/.local/bin/pi-safe ~/.local/bin/pi-aws-login`。仅当它们是原来的软链接时，将旧目录和链接移到一个新的私有备份目录，再安装。不要用 `sudo`。
+The installer won't overwrite an unmanaged `~/.config/pi-safe` directory. Check its contents and move it aside before retrying.
 
-```sh
-backup=$(mktemp -d "$HOME/.config/pi-safe-backup.XXXXXX") &&
-  mv ~/.config/pi-safe "$backup/" &&
-  mv ~/.local/bin/pi-safe ~/.local/bin/pi-aws-login "$backup/"
-```
-
-Check for residual AWS credentials and remove them from the backup. After installation, configure AWS manually and migrate only a reviewed agent kubeconfig. Delete the backup after verification. Avoid running Pi with unprotected backups in the home directory.
+安装器不会覆盖不由它管理的 `~/.config/pi-safe` 目录。请确认目录内容，移至安全位置后再安装。
 
 ## Common issues
 

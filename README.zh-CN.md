@@ -15,7 +15,7 @@
 
 ## 1. 在 macOS 上安装
 
-在可信的普通终端中操作，不要在 Pi 内安装。准备好 Xcode Command Line Tools（缺少时运行 `xcode-select --install`）、已登录模型的 [Pi](https://github.com/earendil-works/pi) 和 [Codex CLI](https://developers.openai.com/codex/cli/)。确认 `/usr/bin/python3` ≥ 3.9，`codex sandbox --help` 支持 `-P`。使用云功能另需 [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)，使用 EKS 还需 [kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl-macos/)。工具安装或路径变化后，重跑安装脚本。[手工安装的旧版本如何迁移？](docs/troubleshooting.md)
+在可信的普通终端中操作，不要在 Pi 内安装。准备好 Xcode Command Line Tools（缺少时运行 `xcode-select --install`）、已登录模型的 [Pi](https://github.com/earendil-works/pi) 和 [Codex CLI](https://developers.openai.com/codex/cli/)。确认 `/usr/bin/python3` ≥ 3.9，`codex sandbox --help` 支持 `-P`。使用云功能另需 [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)，使用 EKS 还需 [kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl-macos/)。工具安装或路径变化后，重跑安装脚本。
 
 ```sh
 git clone https://github.com/Xyz426/Pi-Sandbox.git
@@ -247,7 +247,7 @@ STS 只验证身份，**不检查 AWS 删除权限**。EKS 预期当前 Context 
 
 先停止所有相关会话。在可信仓库运行 `git pull --ff-only && ./install.sh` 更新程序和路径，已有配置与覆盖模式会保留。`./uninstall.sh` 删除工具命令、脚本及共享临时凭证，保留个人配置、kubeconfig 和云端授权。恢复原生 `pi`：卸载后不带 `--override` 重新安装，打开新终端。
 
-- 找不到命令：检查 PATH、`tools.json` 和 `type -a pi`。手工安装的旧版本要先[迁移](docs/troubleshooting.md)。
+- 找不到命令：检查 PATH、`tools.json` 和 `type -a pi`。详见[常见问题](docs/troubleshooting.md)。
 - `Clipboard unavailable`：试用 `pi-safe --tui-mode regular` 或启用 OSC 52 并允许终端写剪贴板。建议 iTerm2 读取权限保持 Ask Each Time。
 - 身份异常：停止并核对第 3 步。集群访问失败：检查 [EKS 授权](docs/eks-setup.md)、网络、Context 和 `exec.env`。不要在 Pi 内登录管理员账号。
 - 本地测试：安装 Pi 和 Codex 后运行 `/usr/bin/python3 -m unittest discover -s tests -v`，无需 AWS 登录。
