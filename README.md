@@ -41,6 +41,25 @@ Edit `~/.config/pi-safe/config.json`, not the [template](config/config.example.j
 - [EKS and authorization checks](docs/eks-setup.md)
 - [Migration & troubleshooting](docs/troubleshooting.md)
 
+## Startup permission checks
+
+Set `"preflight": "enforce"` at the **top level** of `~/.config/pi-safe/config.json`, alongside `pi` and `sandbox`. Upgrades preserve existing settings; a missing key means `off`.
+
+| Mode | `pi-safe` or the `pi` override |
+| --- | --- |
+| `off` (default) | No startup probes. `!pi-check` remains available. |
+| `warn` | Report failures to stderr, then start Pi. |
+| `enforce` | Exit before starting Pi on any mismatch or `UNKNOWN`. |
+
+When enabled, every invocation (even `--continue` and `--version`) checks inside the same sandbox before executing Pi. Invalid configuration or a sandbox error never triggers a native fallback. `pi-native` bypasses this launcher.
+
+- Listing `~/.aws`, `~/.kube` and `~/.ssh` must be denied. Missing directories are `UNKNOWN`.
+- AWS: STS must match the configured account and assumed role. This **does not check AWS delete permissions**. A failed identity check stops further cloud probes.
+- Kubernetes: require the configured context. Parallel `kubectl auth can-i` calls in the configured namespace must allow Pod and log reads; deny deleting Pods, Deployments and Services, patching/updating Deployments, getting/listing Secrets and creating Pod exec sessions. No deletions are attempted.
+- Disabled integrations are skipped. If the dedicated credentials file is absent at startup, both cloud checks are skipped and local work is allowed if local probes pass. An existing but unusable file is not skipped.
+
+**Snapshot, not continuous enforcement.** For full coverage, run `pi-aws-login` in a separate terminal before starting Pi. If you log in later or permissions change, rerun `!pi-check`. Manual checks never stop an existing session. IAM and Kubernetes authorization remain the actual controls.
+
 ## Update or remove
 
 Stop all Pi-Sandbox sessions first. From a trusted checkout, run `git pull --ff-only && ./install.sh` to update scripts and rediscover tools. Existing configuration is retained. `./uninstall.sh` removes commands, scripts and published credentials; it keeps user configuration, kubeconfig and installation marker. Never commit your runtime directory.

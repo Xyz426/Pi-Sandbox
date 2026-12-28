@@ -1,4 +1,5 @@
 {
+  "preflight": "off",
   "pi": {"model": null, "clipboard_osc52": false},
   "sandbox": {
     "network_access": true,

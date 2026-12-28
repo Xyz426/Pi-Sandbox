@@ -39,6 +39,32 @@ pi-check
 2. [配置 EKS 和检查权限](docs/eks-setup.md)
 3. [旧版迁移与常见问题](docs/troubleshooting.md)
 
+## 启动时自动检查权限
+
+在 `~/.config/pi-safe/config.json` **最外层**添加或修改 `"preflight": "enforce"`，与 `"pi"`、`"sandbox"` 同级。更新不会覆盖旧配置；缺少该项等同于 `off`。下一次启动生效。以下是配置片段，不要覆盖其他字段：
+
+```json
+{
+  "preflight": "enforce",
+  "pi": {"model": null, "clipboard_osc52": false}
+}
+```
+
+| 模式 | `pi-safe` 或覆盖安装后的 `pi` |
+| --- | --- |
+| `off`（默认） | 不自动检查，可随时运行 `!pi-check` |
+| `warn` | 在沙箱内检查，结果异常时警告并继续启动 |
+| `enforce` | 在同一沙箱内先检查；结果不符或 `UNKNOWN` 时退出，不启动 Pi |
+
+开启检查后，每次启动（包括 `--continue`、`--version`）都向标准错误输出报告，不调用模型。配置无效或沙箱无法启动时，任何模式都不会回退到原生 Pi。`pi-native` 不受此限制。
+
+- **本地**：列出 `~/.aws`、`~/.kube`、`~/.ssh` 应被拒绝。目录不存在属于 `UNKNOWN`，不是隔离成功。
+- **AWS**：启用后用 STS 核对账号和角色。身份不符、过期或无法验证时不再查询 Kubernetes。**不检查 AWS 删除权限**。
+- **Kubernetes**：启用后核对当前 Context，在配置的 namespace 内并发执行只读的 `kubectl auth can-i`。预期允许获取 Pod 和日志；拒绝删除 Pod、Deployment、Service，修改或更新 Deployment，获取或列出 Secrets，以及 Pod exec。任何一项不符都算失败。不会实际删除资源。
+- **跳过条件**：未启用的集成不检查。启用了 AWS 但专用 `credentials` 文件不存在时，跳过云检查，允许本地检查通过后启动。若文件存在但身份无法验证，`enforce` 会阻止启动。
+
+**这是启动时的快照，不持续拦截命令。** 先登录再启动才能做完整检查：终端 A 执行 `pi-aws-login`，终端 B 在项目目录执行 `pi-safe`。若先启动后登录，或凭证、权限后续变化，请在 Pi 内执行 `!pi-check`。手动检查只报告，不关闭已运行的 Pi。真正禁止删除依赖 IAM、EKS 与 RBAC。
+
 ## 更新与卸载
 
 先停止所有相关会话。在可信仓库目录运行 `git pull --ff-only && ./install.sh` 更新程序和工具路径。运行 `./uninstall.sh` 删除命令、脚本及共享临时凭证，保留个人配置、kubeconfig 和安装标记。不要把实际运行目录提交到 Git。
