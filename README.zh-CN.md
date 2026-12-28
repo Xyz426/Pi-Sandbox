@@ -4,7 +4,24 @@
 
 在 macOS 上通过 Codex Sandbox 运行整个 Pi 及普通子进程。继续使用原来的登录、会话、Skills 和 Extensions，不需要 Docker、额外模型调用、常驻服务或第三方 Python 包。
 
-**按用途选择步骤**：本地开发只做第 1–2 步；需要 AWS 再做第 3、5、6 步；需要 AWS + EKS 就按顺序做完。已有管理员配置好的云资源，不要重复创建。
+## 为什么开发 Pi-Sandbox？
+
+[Pi](https://github.com/earendil-works/pi) 没有内置完整的权限审批和沙箱机制，而是让用户通过扩展或外部工具实现。调研多种方案后，我们选择直接复用 OpenAI 维护的 [Codex Sandbox](https://developers.openai.com/codex/permissions)，无需自行维护 macOS 底层沙箱策略，也不用修改 Pi 或 Codex 源码。
+
+## 相比 Claude Code 和 Codex 的原生沙箱，多了什么？
+
+本地沙箱可以禁止读取凭证文件，却不能把管理员角色变成只读角色。**Pi-Sandbox 额外提供可选的 AWS 身份管理和 EKS 权限检查**，让 Agent 无需使用你的管理员凭证也能访问获授权的云资源。
+
+| 功能 | [Claude Code Bash 沙箱](https://code.claude.com/docs/en/sandboxing) | Codex Sandbox | Pi-Sandbox |
+| --- | --- | --- | --- |
+| 文件系统和网络访问控制 | 支持 | 支持 | 复用 Codex |
+| 禁止访问 `~/.aws`、`~/.kube` 和 `~/.ssh` | 可配置 | 可配置 | 默认禁止 |
+| 校验 AWS 账号及角色，刷新临时凭证 | — | — | `pi-aws-login` |
+| 检查 EKS Context 和 Kubernetes 权限 | — | — | `pi-check` 和可选的启动自检 |
+
+仅比较本地 CLI 原生沙箱。`—` 表示沙箱本身不负责这项工作，不代表无法通过外部工具或企业集成实现。
+
+## 工作原理
 
 ```text
 宿主机 ~/.aws/config → pi-aws-login → STS 校验角色 → 临时 credentials
@@ -12,6 +29,12 @@
 ~/.config/pi-safe/config.json → pi-safe → Codex 沙箱 → Pi → aws
                                       sandbox-kubeconfig → kubectl → aws eks get-token
 ```
+
+启用云端访问后，Pi-Sandbox 使用 `~/.config/pi-safe/` 下的独立文件：`credentials` 保存 AWS 临时凭证，`sandbox-kubeconfig` 是你为 EKS 单独生成的配置。实际权限由 IAM、EKS 访问策略和 Kubernetes RBAC 决定，检查不会降低已有权限。
+
+多账号、多 Context 支持目前仅在 [feature/multi-env 分支](https://github.com/Xyz426/Pi-Sandbox/tree/feature/multi-env) 可用，该分支使用 `aws-config` 记录各 Profile 的区域。
+
+**按用途选择步骤**：本地开发无需配置云服务，只做第 1–2 步；需要 AWS 再做第 3、5、6 步；需要 AWS + EKS 就按顺序做完。已有管理员配置好的云资源，不要重复创建。
 
 ## 1. 在 macOS 上安装
 

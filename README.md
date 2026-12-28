@@ -4,7 +4,24 @@
 
 Run Pi and its ordinary child processes inside the macOS Codex sandbox. Keep your Pi login, sessions, skills and extensions. No Docker, additional model calls, daemon or pip packages.
 
-**Choose a path:** Local development: §§1–2 only. AWS: add §§3, 5–6. AWS + EKS: follow §§1–6. Skip provisioning if an administrator already set it up.
+## Why Pi-Sandbox?
+
+[Pi](https://github.com/earendil-works/pi) leaves permission prompts and sandboxing to extensions and external tools. After evaluating several options, we chose OpenAI’s [Codex Sandbox](https://developers.openai.com/codex/permissions) rather than maintaining our own macOS sandbox policy. Neither Pi nor Codex needs patching.
+
+## What does Pi-Sandbox add to local sandboxing?
+
+A sandbox can block access to a credential file, but it cannot make an administrator role read-only. **Pi-Sandbox adds optional AWS identity management and EKS permission checks** so agents can work with cloud resources without using your administrator credentials.
+
+| Capability | [Claude Code Bash sandbox](https://code.claude.com/docs/en/sandboxing) | Codex Sandbox | Pi-Sandbox |
+| --- | --- | --- | --- |
+| Filesystem and network controls | Yes | Yes | Via Codex |
+| Block `~/.aws`, `~/.kube` and `~/.ssh` | Configurable | Configurable | By default |
+| Verify the AWS account and role, refresh temporary credentials | — | — | `pi-aws-login` |
+| Check the EKS context and Kubernetes permissions | — | — | `pi-check` and optional startup checks |
+
+This comparison covers local CLI sandboxes only. A dash means the sandbox itself does not manage this task; external tools and enterprise integrations are outside the comparison.
+
+## How it works
 
 ```text
 Host: ~/.aws/config → pi-aws-login → STS role check → temporary credentials
@@ -12,6 +29,12 @@ Host: ~/.aws/config → pi-aws-login → STS role check → temporary credential
 ~/.config/pi-safe/config.json → pi-safe → Codex sandbox → Pi → aws
                                        sandbox-kubeconfig → kubectl → aws eks get-token
 ```
+
+For cloud access, Pi-Sandbox uses separate files under `~/.config/pi-safe/`: `credentials` holds temporary AWS credentials, and `sandbox-kubeconfig` is the dedicated file you create for EKS. IAM, EKS access policies and Kubernetes RBAC enforce permissions. The checks do not reduce existing grants.
+
+Multi-account and multi-context support, including `aws-config` for per-profile regions, is currently on the [feature/multi-env branch](https://github.com/Xyz426/Pi-Sandbox/tree/feature/multi-env) only.
+
+**Choose a path:** Local development requires no cloud setup: §§1–2 only. AWS: add §§3, 5–6. AWS + EKS: follow §§1–6. Skip provisioning if an administrator already set it up.
 
 ## 1. Install on macOS
 
