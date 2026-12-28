@@ -114,6 +114,8 @@ Context PROD-EKS: SKIPPED (Unauthorized: no EKS access entry for this role)
 - **Update:** stop Pi and `pi-aws-login`, then `git pull --ff-only && ./install.sh`. Your configuration is kept.
 - **Uninstall:** `./uninstall.sh`. Configuration and kubeconfig stay in `~/.config/pi-safe`.
 - **Account skipped by `pi-aws-login`:** the line shows the AWS CLI error. Common causes: the agent profile is missing, the role does not trust your SSO role, or a cached session expired after the role was recreated.
+- **Orca selection or `Cmd+C` fails:** try `pi-safe --tui-mode regular`. To keep it, set `"tuiMode": "regular"` in `~/.pi/agent/settings.json` and restart Pi. This affects both native Pi and Pi-Sandbox.
+- **`/copy` reports `Clipboard unavailable`:** set `pi.clipboard_osc52` to `true` in `~/.config/pi-safe/config.json` and allow OSC 52 writes in a trusted terminal.
 - **More:** [Troubleshooting](docs/troubleshooting.md) · [Configuration reference](docs/configuration.md) · [Architecture](docs/architecture.md)
 - **Tests:** `/usr/bin/python3 -m unittest discover -s tests -v` (macOS with Pi and Codex; no AWS login needed).
 

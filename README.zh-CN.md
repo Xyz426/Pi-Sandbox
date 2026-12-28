@@ -114,6 +114,8 @@ Context PROD-EKS: SKIPPED (Unauthorized: no EKS access entry for this role)
 - **更新**：先停止 Pi 和 `pi-aws-login`，再运行 `git pull --ff-only && ./install.sh`，配置会保留。
 - **卸载**：`./uninstall.sh`。配置和 kubeconfig 保留在 `~/.config/pi-safe`。
 - **`pi-aws-login` 跳过了某个账户**：那一行会显示 AWS CLI 的报错。常见原因：缺少 Agent Profile、角色不信任你的 SSO 角色，或角色重建后本地缓存的会话失效。
+- **Orca 中无法选中文字或用 `Cmd+C` 复制**：先试 `pi-safe --tui-mode regular`。若有效，在 `~/.pi/agent/settings.json` 中设置 `"tuiMode": "regular"` 并重启 Pi。此设置对原生 Pi 和 Pi-Sandbox 都生效。
+- **`/copy` 提示 `Clipboard unavailable`**：在 `~/.config/pi-safe/config.json` 中将 `pi.clipboard_osc52` 设为 `true`，并在可信终端中允许 OSC 52 写入。
 - **更多**：[常见问题](docs/troubleshooting.md) · [配置参考](docs/configuration.md) · [架构](docs/architecture.md)
 - **测试**：`/usr/bin/python3 -m unittest discover -s tests -v`（需要 macOS、Pi 和 Codex，不需要 AWS 登录）。
 
