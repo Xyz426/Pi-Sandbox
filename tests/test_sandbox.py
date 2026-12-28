@@ -173,10 +173,21 @@ class SandboxTests(unittest.TestCase):
             calls.append(args)
             if args[1] == 'configure':
                 return subprocess.CompletedProcess(args, 0, 'Company\n', '')
+            if args[1] == 'sts':
+                return subprocess.CompletedProcess(args, 255, '', 'Token has expired')
             return subprocess.CompletedProcess(args, 0)
         with patch('refresh.subprocess.run', side_effect=run):
             refresh.login('/aws', common.accounts(self.multi()), {})
         self.assertEqual([c for c in calls if c[1] == 'sso'], [['/aws', 'sso', 'login', '--sso-session', 'Company']])
+
+    def test_valid_sso_session_skips_browser_login(self):
+        calls = []
+        def run(args, **kwargs):
+            calls.append(args)
+            return subprocess.CompletedProcess(args, 0, 'Company\n' if args[1] == 'configure' else '{}', '')
+        with patch('refresh.subprocess.run', side_effect=run), patch('sys.stdout'):
+            refresh.login('/aws', common.accounts(self.multi()), {})
+        self.assertFalse([c for c in calls if c[1] == 'sso'])
 
     def test_kubeconfig_rewrites_identity(self):
         import contexts as kubeconfig

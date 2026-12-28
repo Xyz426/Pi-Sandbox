@@ -92,7 +92,7 @@ pi-kubeconfig
 
 ## 3. 日常使用
 
-1. 终端 A：`pi-aws-login`。在浏览器登录一次，然后保持运行；它会校验并定时刷新所有账户。Ctrl+C 停止并删除凭证。
+1. 终端 A：`pi-aws-login`。只有 SSO 会话过期时才会打开浏览器。保持运行；它会校验并定时刷新所有账户，运行 `session_hours`（默认 4 小时）后自动退出。Ctrl+C 可提前停止。退出时都会删除凭证。
 2. 终端 B，进入项目目录：`pi`。
 
 在 Pi 里要明确指定目标：`aws --profile dev s3 ls`、`kubectl --context DEV-EKS get pods`。没有默认值，所以命令不会误连到其他账户。

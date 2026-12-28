@@ -92,7 +92,7 @@ It copies each listed context and swaps only its identity for the agent role.
 
 ## 3. Daily use
 
-1. Terminal A: `pi-aws-login`. Log in once in the browser and leave it running; it verifies and refreshes every account. Ctrl+C stops it and removes the credentials.
+1. Terminal A: `pi-aws-login`. It opens the browser only if your SSO session has expired. Leave it running; it verifies and refreshes every account, and stops after `session_hours` (default 4). Ctrl+C stops it early. Either way it removes the credentials.
 2. Terminal B, in a project: `pi`.
 
 Inside Pi, always name the target: `aws --profile dev s3 ls`, `kubectl --context DEV-EKS get pods`. There is no default, so a command never reaches an account by accident.

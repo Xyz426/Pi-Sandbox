@@ -41,8 +41,15 @@ def login(cli, accts, env):
                                env=env, capture_output=True, text=True)
         session = found.stdout.strip() if found.returncode == 0 else ''
         target = ('--sso-session', session) if session else ('--profile', account['sso_profile'])
-        if target not in done:
-            done.add(target)
+        if target in done:
+            continue
+        done.add(target)
+        # A valid SSO token (the CLI renews it with its refresh token) needs no browser.
+        cached = subprocess.run([cli, 'sts', 'get-caller-identity', '--profile', account['sso_profile']],
+                                env=env, capture_output=True, text=True)
+        if cached.returncode == 0:
+            print(f"SSO session still valid for {account['sso_profile']}; skipping browser login.")
+        else:
             subprocess.run([cli, 'sso', 'login', *target], env=env, check=True)
 
 
@@ -108,6 +115,7 @@ def run(root, aws, cli):
                 print('Credentials published. Ctrl+C to stop.')
                 wake = min(end, expiry - 300, time.time() + interval)
                 time.sleep(max(0, wake - time.time()))
+            print(f"Session limit reached ({aws['session_hours']} h); credentials removed. Run pi-aws-login again.")
         finally:
             dest.unlink(missing_ok=True)
 

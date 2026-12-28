@@ -14,7 +14,7 @@ All settings live in `~/.config/pi-safe/config.json` (created by `./install.sh`,
 | `sandbox.extra_read_only` | Extra paths outside the workspace that tools need to read (e.g. a Node install). |
 | `sandbox.extra_writable` | Extra writable paths. Keep narrow; cannot overlap a denied or read-only built-in. |
 | `aws.enabled` | Turn AWS on. |
-| `aws.session_hours`, `aws.refresh_minutes` | How long `pi-aws-login` keeps refreshing, and the longest wait between refreshes. Not the STS lifetime (`duration_seconds` in `~/.aws/config`). |
+| `aws.session_hours`, `aws.refresh_minutes` | How long `pi-aws-login` keeps refreshing before it exits and removes the credentials, and the longest wait between refreshes. Not the STS lifetime (`duration_seconds` in `~/.aws/config`). |
 | `aws.accounts[]` | One entry per account (below). |
 | `kubernetes.enabled` | Turn EKS on; requires AWS. |
 | `kubernetes.clusters[]` | One entry per cluster (below). |
@@ -24,7 +24,7 @@ Account entry:
 | Key | Meaning |
 | --- | --- |
 | `name` | Profile name inside the sandbox (`aws --profile <name>`). Letters, digits, `_`, `-`; unique; not `default`. |
-| `sso_profile` | Host SSO profile used to log in. Profiles sharing an `sso-session` need one browser login. |
+| `sso_profile` | Host SSO profile used to log in. Profiles sharing an `sso-session` need one browser login, skipped while the SSO session is still valid. |
 | `agent_profile` | Host profile that assumes the restricted role. |
 | `account_id` | 12-digit account, as a string. Checked against STS. |
 | `role_name` | Role name (not ARN). Checked against STS and `kubectl auth whoami`. |
