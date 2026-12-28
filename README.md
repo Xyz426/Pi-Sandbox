@@ -138,51 +138,19 @@ aws eks associate-access-policy --profile company-sso --region us-east-1 \
 
 ### 4.2 File 2: `~/.config/pi-safe/sandbox-kubeconfig`
 
-Generate a **new** file in a host terminal. Every command targets the dedicated file, not `~/.kube/config`. The trailing `-` removes `AWS_PROFILE` so the token command uses the agent credentials instead of a host profile.
+`pi-kubeconfig` builds this file from a context in your host `~/.kube/config`. It keeps the server and CA, and replaces only the identity: `aws eks get-token` runs with the absolute AWS CLI path and the agent credentials. No hand edits.
+
+1. If the host has no context for the cluster yet, add one with any profile that can describe it. Admin is fine; that identity is not copied:
 
 ```sh
-(
-  set -e
-  umask 077
-  file="$HOME/.config/pi-safe/sandbox-kubeconfig"
-  if [ -e "$file" ] || [ -L "$file" ]; then echo 'File exists; review it first.'; exit 1; fi
-  aws eks update-kubeconfig --profile ai-agent-readonly --region us-east-1 \
-    --name example-eks --alias agent --user-alias agent --kubeconfig "$file"
-  kubectl --kubeconfig "$file" config set-credentials agent --exec-env=AWS_PROFILE-
-  kubectl --kubeconfig "$file" config set-context agent --namespace=default
-  kubectl --kubeconfig "$file" config current-context
-)
+aws eks update-kubeconfig --profile company-sso --region us-east-1 --name example-eks --alias agent
 ```
 
-Expect `agent`. Edit only `command: aws` to use the trusted absolute path reported by `command -v aws`. Keep the generated server, CA and arguments. **Illustration only; do not paste placeholder certificate data.** No static tokens or role overrides.
-
-```yaml
-apiVersion: v1
-kind: Config
-clusters:
-  - name: arn:aws:eks:us-east-1:123456789012:cluster/example-eks
-    cluster:
-      server: https://example.invalid
-      certificate-authority-data: REPLACE_WITH_GENERATED_CA
-contexts:
-  - name: agent
-    context:
-      cluster: arn:aws:eks:us-east-1:123456789012:cluster/example-eks
-      user: agent
-      namespace: default
-current-context: agent
-users:
-  - name: agent
-    user:
-      exec:
-        apiVersion: client.authentication.k8s.io/v1beta1
-        command: /opt/homebrew/bin/aws
-        args: [--region, us-east-1, eks, get-token, --cluster-name, example-eks, --output, json]
-```
+2. After §5 sets `kubernetes.enabled` to `true` and `context` to `agent`, run `pi-kubeconfig` in a host terminal. It writes the file with `current-context: agent`, and keeps any previous file as `sandbox-kubeconfig.bak`. Contexts that pass `--role-arn` or use another authenticator are refused.
 
 ## 5. File 3: `~/.config/pi-safe/config.json`
 
-For local use keep the installed defaults. For AWS only set `kubernetes.enabled` to `false` below. For AWS + EKS use both. From the repo, `cp -i config/config.aws-eks.example.json ~/.config/pi-safe/config.json` copies the [full example](config/config.aws-eks.example.json); merge manually if customized. Replace placeholders, then restart Pi. Never put secrets in this file.
+For local use keep the installed defaults. For AWS only set `kubernetes.enabled` to `false` below. For AWS + EKS use both. From the repo, `cp -i config/config.aws-eks.example.json ~/.config/pi-safe/config.json` copies the [full example](config/config.aws-eks.example.json); merge manually if customized. Replace placeholders, then restart Pi. Never put secrets in this file. With EKS, run `pi-kubeconfig` after saving (§4.2).
 
 ```json
 {
@@ -266,7 +234,7 @@ STS verifies identity, **not AWS delete permissions**. For EKS, expect `kubectl 
 
 ## 7. Multiple accounts (optional)
 
-Use this when Pi needs several AWS accounts or EKS clusters at once. It replaces §4.2 and the §5 JSON; do §1, §3 for each account and §4.1 for each cluster first. Never point an entry at an administrator role.
+Use this when Pi needs several AWS accounts or EKS clusters at once. It replaces the §5 JSON and runs §4.2 for all clusters at once; do §1, §3 for each account and §4.1 for each cluster first. Never point an entry at an administrator role.
 
 1. **Host `~/.aws/config`:** one SSO session, one source profile per account and one agent profile per account. Accounts sharing an SSO session need a single browser login.
 

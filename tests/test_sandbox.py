@@ -202,6 +202,17 @@ class SandboxTests(unittest.TestCase):
         self.assertNotIn('Admin', json.dumps(u))
         self.assertEqual(x['context'], {'cluster': 'Dev-EKS', 'user': 'Dev-EKS', 'namespace': 'apps'})
 
+    def test_kubeconfig_current_context_only_for_single_account(self):
+        import contexts
+        entry = ({'name': 'agent', 'cluster': {}}, {'name': 'agent', 'user': {}},
+                 {'name': 'agent', 'context': {'cluster': 'agent', 'user': 'agent', 'namespace': 'default'}})
+        single = {'kubernetes': {'enabled': True, 'context': 'agent', 'namespace': 'default'}}
+        multi = {'kubernetes': {'enabled': True, 'clusters': [{'context': 'agent', 'account': 'dev', 'namespace': 'default'}]}}
+        tools = {'kubectl': '/bin/kubectl', 'aws': '/bin/aws'}
+        with patch('contexts.entry', return_value=entry), patch('sys.stdout'):
+            self.assertEqual(contexts.build(single, tools)[0]['current-context'], 'agent')
+            self.assertNotIn('current-context', contexts.build(multi, tools)[0])
+
     def test_override_roundtrip(self):
         self.root.rmdir()
         rc = self.home / '.zshrc'

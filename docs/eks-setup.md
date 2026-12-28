@@ -35,27 +35,10 @@ aws eks associate-access-policy --profile company-sso --region us-east-1 \
 
 ## 2. Generate an isolated kubeconfig / 独立配置
 
-Use a fresh file and the agent profile with `eks:DescribeCluster`. In a host terminal run:
+Add a host context for the cluster with any profile that can describe it, then let `pi-kubeconfig` copy it with the agent identity. 宿主机 context 可以用管理员 Profile 创建，`pi-kubeconfig` 只保留地址和证书，身份替换为受限凭证。
 
 ```sh
-(
-  set -e
-  umask 077
-  file="$HOME/.config/pi-safe/sandbox-kubeconfig"
-  if [ -e "$file" ] || [ -L "$file" ]; then echo 'File exists; review it first.'; exit 1; fi
-  aws eks update-kubeconfig --profile ai-agent-readonly --region us-east-1 \
-    --name example-eks --alias agent --user-alias agent --kubeconfig "$file"
-  kubectl --kubeconfig "$file" config set-credentials agent --exec-env=AWS_PROFILE-
-  kubectl --kubeconfig "$file" config current-context
-)
-```
-
-This edits only the new file. AWS CLI can add `AWS_PROFILE` to `exec.env`; it selects a host-only profile instead of the shared credentials. The trailing `-` removes that one variable. In the new file, replace only `command: aws` with the trusted absolute path from `command -v aws`, keeping all generated `args`. Do not add static tokens or other role overrides.
-
-只处理新生成的专用配置。保留 AWS 返回的地址和证书；`exec` 应执行可信 AWS CLI 的 `eks get-token`。完整结构见 [README 示例](../README.zh-CN.md)。非默认命名空间请同步设置当前上下文的 namespace，例如：
-
-```sh
-kubectl --kubeconfig "$HOME/.config/pi-safe/sandbox-kubeconfig" config set-context agent --namespace=default
+aws eks update-kubeconfig --profile company-sso --region us-east-1 --name example-eks --alias agent
 ```
 
 ## 3. Verify / 验证
@@ -65,5 +48,7 @@ Set the `kubernetes` section of `~/.config/pi-safe/config.json`:
 ```json
 {"enabled": true, "context": "agent", "namespace": "default"}
 ```
+
+Then run `pi-kubeconfig` in a host terminal. 保存配置后在普通终端运行 `pi-kubeconfig`。
 
 Start `pi-aws-login` outside Pi. From a project run `pi-check` and inspect the results. Restart `pi-safe` after configuration changes. In Pi run `!kubectl auth whoami -o jsonpath='{.status.userInfo.username}'` if supported. Confirm the agent role, not an admin. `!pi-check` uses `kubectl auth can-i` for selected actions only; no actual resource deletion. The configured namespace controls the probes, not authorization. 上下文名称不能证明身份；真正权限由 EKS 和 Kubernetes RBAC 决定。

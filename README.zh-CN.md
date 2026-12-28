@@ -140,51 +140,19 @@ aws eks associate-access-policy --profile company-sso --region us-east-1 \
 
 ### 4.2 文件二：`~/.config/pi-safe/sandbox-kubeconfig`
 
-在普通终端生成**全新专用文件**。每条命令都明确指定文件，不改 `~/.kube/config`。`AWS_PROFILE-` 最后的减号表示移除该变量，避免 `aws eks get-token` 继续引用只有宿主机才能读取的 Profile，让它改用共享的受限凭证。
+`pi-kubeconfig` 根据宿主机 `~/.kube/config` 中的 context 生成此文件。它保留集群地址和证书，只替换身份：`aws eks get-token` 改用 AWS CLI 绝对路径和受限凭证。无需手工编辑。
+
+1. 宿主机还没有该集群的 context 时，用任意能描述该集群的 Profile 添加。可以用管理员 Profile，这个身份不会被复制：
 
 ```sh
-(
-  set -e
-  umask 077
-  file="$HOME/.config/pi-safe/sandbox-kubeconfig"
-  if [ -e "$file" ] || [ -L "$file" ]; then echo 'File exists; review it first.'; exit 1; fi
-  aws eks update-kubeconfig --profile ai-agent-readonly --region us-east-1 \
-    --name example-eks --alias agent --user-alias agent --kubeconfig "$file"
-  kubectl --kubeconfig "$file" config set-credentials agent --exec-env=AWS_PROFILE-
-  kubectl --kubeconfig "$file" config set-context agent --namespace=default
-  kubectl --kubeconfig "$file" config current-context
-)
+aws eks update-kubeconfig --profile company-sso --region us-east-1 --name example-eks --alias agent
 ```
 
-预期输出 `agent`。在新文件中只把 `command: aws` 改成 `command -v aws` 返回的可信绝对路径。保留生成的地址、证书和参数。**以下只展示结构，不要复制占位证书**，不要加入静态 Token 或额外的角色切换参数。
-
-```yaml
-apiVersion: v1
-kind: Config
-clusters:
-  - name: arn:aws:eks:us-east-1:123456789012:cluster/example-eks
-    cluster:
-      server: https://example.invalid
-      certificate-authority-data: REPLACE_WITH_GENERATED_CA
-contexts:
-  - name: agent
-    context:
-      cluster: arn:aws:eks:us-east-1:123456789012:cluster/example-eks
-      user: agent
-      namespace: default
-current-context: agent
-users:
-  - name: agent
-    user:
-      exec:
-        apiVersion: client.authentication.k8s.io/v1beta1
-        command: /opt/homebrew/bin/aws
-        args: [--region, us-east-1, eks, get-token, --cluster-name, example-eks, --output, json]
-```
+2. 第 5 步把 `kubernetes.enabled` 设为 `true`、`context` 设为 `agent` 之后，在普通终端运行 `pi-kubeconfig`。生成的文件 `current-context` 为 `agent`，旧文件备份为 `sandbox-kubeconfig.bak`。带 `--role-arn` 或使用其他认证方式的 context 会被拒绝。
 
 ## 5. 文件三：`~/.config/pi-safe/config.json`
 
-仅本地开发：保留默认配置。只用 AWS：把下面的 `kubernetes.enabled` 改为 `false`。AWS + EKS：两项都启用。在仓库目录运行 `cp -i config/config.aws-eks.example.json ~/.config/pi-safe/config.json` 可以复制[完整示例](config/config.aws-eks.example.json)。已有自定义配置请手动合并。替换占位值后重启 Pi，不要在这里写密钥、密码或 Token。
+仅本地开发：保留默认配置。只用 AWS：把下面的 `kubernetes.enabled` 改为 `false`。AWS + EKS：两项都启用。在仓库目录运行 `cp -i config/config.aws-eks.example.json ~/.config/pi-safe/config.json` 可以复制[完整示例](config/config.aws-eks.example.json)。已有自定义配置请手动合并。替换占位值后重启 Pi，不要在这里写密钥、密码或 Token。使用 EKS 时，保存后运行 `pi-kubeconfig`（第 4.2 步）。
 
 ```json
 {
@@ -268,7 +236,7 @@ STS 只验证身份，**不检查 AWS 删除权限**。EKS 预期 `kubectl auth 
 
 ## 7. 多账户（可选）
 
-Pi 需要同时访问多个 AWS 账户或 EKS 集群时使用。本节替代第 4.2 步和第 5 步的 JSON；请先完成第 1 步，为每个账户做第 3 步，为每个集群做第 4.1 步。不要把任何条目指向管理员角色。
+Pi 需要同时访问多个 AWS 账户或 EKS 集群时使用。本节替代第 5 步的 JSON，并一次完成所有集群的第 4.2 步；请先完成第 1 步，为每个账户做第 3 步，为每个集群做第 4.1 步。不要把任何条目指向管理员角色。
 
 1. **宿主机 `~/.aws/config`：** 一个 SSO session，每个账户各一个来源 Profile 和一个 Agent Profile。共用同一 SSO session 的账户只需在浏览器登录一次。
 

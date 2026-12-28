@@ -64,7 +64,10 @@ def build(cfg, tools):
         out['users'].append(u)
         out['contexts'].append(x)
         print(f"Added {cluster['context']} (account {cluster['account']}, namespace {cluster['namespace']})")
-    # No current-context: Pi has to name the cluster, like it has to name the AWS profile.
+    if 'clusters' not in cfg['kubernetes'] and out['contexts']:
+        # Single-account form: one cluster, so bare kubectl keeps working as before.
+        out['current-context'] = out['contexts'][0]['name']
+    # Multi-account form: no current-context, so Pi has to name the cluster like the AWS profile.
     return out, failed
 
 
