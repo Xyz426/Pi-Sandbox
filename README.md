@@ -230,7 +230,7 @@ Empty path lists keep these rules. Pi-Sandbox adds your paths to the Codex `:wor
 
 Enabled checks run inside the same sandbox on every invocation, including `--version` and `--continue`. Directory listing should be denied for `~/.aws`, `~/.kube`, `~/.ssh`; missing directories can return `UNKNOWN`. Disabled integrations are skipped. **No dedicated credential file at startup?** Cloud probes are skipped, even in `enforce`. An existing but unusable file fails the identity check.
 
-STS verifies identity, **not AWS delete permissions**. For EKS, expect `kubectl auth whoami` to return the agent role, Pod and log reads allowed in the configured context, and denial of Pod/Deployment/Service deletion, Deployment edits, Secret reads and Pod exec. Checks are a snapshot, not continuous enforcement. Manual checks never close an existing session.
+STS verifies identity, **not AWS delete permissions**. For EKS, expect `kubectl auth whoami` to return the agent role and, in the configured namespace, denial of Pod/Deployment/Service deletion and Deployment patch/update. Reads (including Secrets) are not probed; restrict them with RBAC. Each cluster runs its token plugin once per check. Checks are a snapshot, not continuous enforcement. Manual checks never close an existing session.
 
 ## 7. Multiple accounts (optional)
 

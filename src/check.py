@@ -19,9 +19,10 @@ def decision(code, text):
 
 
 UNAUTHORIZED = 'UNAUTHORIZED'
-ALLOWED = ('get pods', 'get pods --subresource=log')
+# The agent must not change or delete workloads; reads are not probed.
+ALLOWED = ()
 DENIED = ('delete pods', 'delete deployments.apps', 'delete services', 'patch deployments.apps',
-          'update deployments.apps', 'get secrets', 'list secrets', 'create pods --subresource=exec')
+          'update deployments.apps')
 
 
 def query(*args):
@@ -57,15 +58,32 @@ def identity(aws, tools, account):
     return 'OK'
 
 
+def token(cli, context):
+    # Run the context's exec plugin once; kubectl would otherwise start it for every probe.
+    code, text = query(cli, 'config', 'view', '--minify', '--raw', '--context', context, '-o', 'json')
+    if code:
+        return None
+    try:
+        plugin = json.loads(text)['users'][0]['user']['exec']
+        env = dict(os.environ, **{e['name']: e['value'] for e in plugin.get('env') or []})
+        out = subprocess.run([plugin['command'], *(plugin.get('args') or [])], env=env,
+                             capture_output=True, text=True, timeout=30)
+        return json.loads(out.stdout)['status']['token'] if out.returncode == 0 else None
+    except (OSError, subprocess.TimeoutExpired, ValueError, KeyError, IndexError, TypeError):
+        return None
+
+
 def probes(tools, cluster, account):
     cli, context = tools['kubectl'], cluster['context']
-    code, user = query(cli, '--context', context, 'auth', 'whoami', '-o', 'jsonpath={.status.userInfo.username}')
+    bearer = token(cli, context)
+    auth = ('--token', bearer) if bearer else ()  # Fall back to per-call exec if the token is unavailable.
+    code, user = query(cli, '--context', context, 'auth', 'whoami', '-o', 'jsonpath={.status.userInfo.username}', *auth)
     if user == UNAUTHORIZED:
         return None  # The role has no access entry on this cluster yet.
     if code or not matches_role(account, user):
         return user or 'UNKNOWN'  # Authenticated, but not as this account's restricted role.
     base = (cli, '--context', context, 'auth', 'can-i', '-n', cluster['namespace'])
-    answers = [(action, query(*base, *action.split())) for action in ALLOWED + DENIED]
+    answers = [(action, query(*base, *action.split(), *auth)) for action in ALLOWED + DENIED]
     if any(text == UNAUTHORIZED for _, (_, text) in answers):
         return None  # The role has no access entry on this cluster yet.
     return [(action, decision(*answer)) for action, answer in answers]

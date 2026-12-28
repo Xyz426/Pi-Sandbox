@@ -232,7 +232,7 @@ aws eks update-kubeconfig --profile company-sso --region us-east-1 --name exampl
 
 启用后，每次启动（包括 `--version` 和 `--continue`）都在同一个沙箱内检查。预期禁止列出 `~/.aws`、`~/.kube`、`~/.ssh`，目录不存在可能返回 `UNKNOWN`。未启用的集成直接跳过。**启动时专用凭证文件不存在，哪怕是 `enforce`，也会跳过云检查。** 文件存在但身份无法验证则判定失败。
 
-STS 只验证身份，**不检查 AWS 删除权限**。EKS 预期 `kubectl auth whoami` 返回 Agent 角色，在配置的 Context 中允许读取 Pod 和日志；拒绝删除 Pod、Deployment、Service，修改或更新 Deployment，读取或列出 Secrets，以及 Pod exec。检查只是当前快照，不持续拦截。手动检查不会关闭已有会话。
+STS 只验证身份，**不检查 AWS 删除权限**。EKS 预期 `kubectl auth whoami` 返回 Agent 角色，并在配置的 namespace 中拒绝删除 Pod、Deployment、Service，以及修改或更新 Deployment。读取权限（包括 Secrets）不做检查，请用 RBAC 限制。每次检查时每个集群只换一次 token。检查只是当前快照，不持续拦截。手动检查不会关闭已有会话。
 
 ## 7. 多账户（可选）
 

@@ -1,5 +1,6 @@
 import errno
 import io
+import json
 import subprocess
 import sys
 import tempfile
@@ -28,6 +29,8 @@ class PreflightTests(unittest.TestCase):
     def query(self, *args):
         if args[0] == 'aws':
             return self.sts
+        if args[1] == 'config':
+            return 1, ''
         if args[3:5] == ('auth', 'whoami'):
             return self.whoami
         self.assertEqual(args[1:7], ('--context', 'demo', 'auth', 'can-i', '-n', 'test'))
@@ -91,6 +94,12 @@ class MultiAccountTests(unittest.TestCase):
 
     def query(self, *args):
         self.calls.append(args)
+        if args[0] == 'kubectl' and args[1] == 'config':
+            plugin = {'command': 'aws', 'args': [args[6]], 'env': []}
+            return 0, json.dumps({'users': [{'user': {'exec': plugin}}]})
+        if args[0] == 'kubectl':
+            self.assertEqual(args[-2:], ('--token', 'token-' + args[2]))
+            args = args[:-2]
         if args[0] == 'aws':
             self.assertEqual(args[-2], '--profile')
             account = self.ids[args[-1]]
@@ -102,8 +111,12 @@ class MultiAccountTests(unittest.TestCase):
             return 0, 'arn:aws:sts::%s:assumed-role/Viewer/pi' % account
         return (0, 'yes') if args[7:9] == ('get', 'pods') else (1, 'no')
 
+    def plugin(self, args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, json.dumps({'status': {'token': 'token-' + args[1]}}), '')
+
     def run_check(self, mode='enforce'):
         with patch.object(check, 'ROOT', self.root), patch.object(check, 'query', side_effect=self.query), \
+                patch('check.subprocess.run', side_effect=self.plugin), \
                 patch('os.scandir', side_effect=PermissionError(errno.EPERM, 'blocked')), \
                 patch('sys.stderr', new_callable=io.StringIO) as err:
             result = check.preflight(self.cfg, self.tools, mode)
@@ -143,6 +156,13 @@ class MultiAccountTests(unittest.TestCase):
         ok, out = self.run_check()
         self.assertFalse(ok)
         self.assertIn('delete pods: ALLOW (expected DENY)', out)
+
+    def test_one_token_per_cluster(self):
+        self.run_check()
+        plugins = [c for c in self.calls if c[:2] == ('kubectl', 'config')]
+        self.assertEqual(sorted(c[6] for c in plugins), ['dev-eks', 'new-eks', 'prod-eks'])
+        probes = [c for c in self.calls if c[0] == 'kubectl' and c[1] == '--context' and c[2] == 'dev-eks']
+        self.assertEqual(len(probes), 6)
 
     def test_query_marks_unauthorized(self):
         done = subprocess.CompletedProcess([], 1, '', 'error: You must be logged in to the server (Unauthorized)')
