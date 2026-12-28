@@ -4,7 +4,7 @@
 
 在 macOS 上通过 Codex Sandbox 运行整个 Pi 及普通子进程。继续使用原来的登录、会话、Skills 和 Extensions，不需要 Docker、额外模型调用、常驻服务或第三方 Python 包。
 
-**按用途选择步骤**：本地开发只做第 1–2 步；需要 AWS 再做第 3、5、6 步；需要 AWS + EKS 就按顺序做完。已有管理员配置好的云资源，不要重复创建。
+**按用途选择步骤**：本地开发只做第 1–2 步；需要 AWS 再做第 3、5、6 步；需要 AWS + EKS 就按顺序做完；多个账户或集群做第 1、3、4.1 步，再看第 7 步。已有管理员配置好的云资源，不要重复创建。
 
 ```text
 宿主机 ~/.aws/config → pi-aws-login → STS 校验角色 → 临时 credentials
@@ -32,8 +32,6 @@ pi-safe --version
 ## 2. 本地开发
 
 切换到要编辑的项目目录，别在用户主目录启动。执行 `pi-safe` 或 `pi-safe --continue`，原生 Pi 参数会继续传递。项目终端可以执行 `pi-check`，Pi 内使用 `!pi-check`。**只做本地开发，到这里就安装好了。**
-
-使用多个账号或集群时，请先看[多环境配置](#多环境配置)，再按第 3–5 步操作。
 
 ## 3. AWS：创建专用 IAM Role 并配置两个 Profile
 
@@ -192,8 +190,8 @@ users:
 {
   "preflight": "enforce",
   "pi": {
-    "model": "openai/gpt-6.3-astra",
-    "clipboard_osc52": true
+    "model": null,
+    "clipboard_osc52": false
   },
   "sandbox": {
     "network_access": true,
@@ -207,11 +205,7 @@ users:
       "~/.bash_history",
       "~/.codex/auth.json"
     ],
-    "extra_read_only": [
-      "~/.codex/packages",
-      "~/.hermes/node",
-      "~/Library/LaunchAgents"
-    ],
+    "extra_read_only": [],
     "extra_writable": []
   },
   "aws": {
@@ -240,7 +234,7 @@ users:
 | `sso_profile`、`agent_profile` | 第 3 步的来源、目标 Profile 名，不含 `profile ` 前缀。 |
 | `account_id`、`role_name`、`region` | 目标账号的 12 位字符串、角色名（不是 ARN）、业务资源区域。 |
 | `session_hours`、`refresh_minutes` | 本地刷新窗口（小时）、最长检查间隔（分钟）。不同于 STS 单次有效期 `duration_seconds`。 |
-| `context`、`namespace` | 预期的当前上下文和检查范围，不授予权限。 |
+| `context`、`namespace` | 要检查的 context 和 namespace，不授予权限。 |
 
 ### 内置沙箱权限
 
@@ -254,49 +248,13 @@ users:
 | `~/.pi/agent` | 可读写，用于共享会话、OAuth 和文件锁，下列路径除外 |
 | `~/.pi/agent` 下的 `bin/`、`extensions/`、`git/`、`install/`、`skills/`、`settings.json` | 只读 |
 
-若没有示例模型的使用权限，把 `model` 改为 `null`。`~/.hermes/node` 请按实际 Node 安装位置调整。禁读凭证目录可能影响 Docker、GitHub、Google Cloud 和 Azure CLI 登录。示例开启了 OSC 52 剪贴板写入请求，请仅在可信终端使用。
-
-### 多环境配置
-
-用[多环境模板](config/config.multi-env.example.json)替代单账号示例。**每个沙箱会话都能使用全部已配置身份**，不限于 `default_profile`。调整配置前先停止 Pi 和 `pi-aws-login`。
-
-1. **宿主机 AWS（第 3 步）：** 保留一个 `[sso-session company]`，每个账号各配一组来源和受限 Profile，例如 `company-dev` → `agent-dev`、`company-staging` → `agent-staging`、`company-prod` → `agent-prod`。分别调整 `sso_account_id`、`source_profile`、`role_arn` 和区域。所有来源都用 `sso_session = company`，逐一核对目标 ARN。
-2. **EKS（第 4 步，可选）：** 每个集群单独授权。用以下命令替代第 4.2 步，创建全新的专用文件。按实际情况替换集群名和区域。每个用户的 `AWS_PROFILE` 都要指向沙箱内的名称，而非宿主机 Profile。仍需按第 4.2 步把每处 `command: aws` 改成可信绝对路径。
-
-```sh
-(
-  set -eu
-  umask 077
-  file="$HOME/.config/pi-safe/sandbox-kubeconfig"
-  if [ -e "$file" ] || [ -L "$file" ]; then echo 'File exists; review it first.'; exit 1; fi
-  add_cluster() {
-    aws eks update-kubeconfig --profile "$1" --region "$2" --name "$3" \
-      --alias "$4" --user-alias "$4" --kubeconfig "$file"
-    kubectl --kubeconfig "$file" config set-credentials "$4" --exec-env="AWS_PROFILE=$5"
-  }
-  add_cluster agent-dev us-east-1 example-qa qa-agent dev
-  add_cluster agent-dev us-east-1 example-console console-agent dev
-  add_cluster agent-staging us-east-1 example-staging staging-agent staging
-  add_cluster agent-prod us-west-2 example-prod prod-agent prod
-  kubectl --kubeconfig "$file" config use-context qa-agent
-)
-```
-
-3. **Pi-Sandbox（第 5 步）：** 参照模板编辑 `config.json`。`sso_session` 对应宿主机的会话名，`agent_profile` 对应宿主机受限 Profile，`profiles` 下的键名才是沙箱内名称。删除不用的条目。`default_context` 必须与专用文件当前 Context 一致，`namespace` 只指定检查范围。不使用 EKS 时设置 `kubernetes.enabled` 为 `false`。
-4. **验证（第 6 步）：** 运行一次 `pi-aws-login`，全部角色校验成功才替换 `credentials`。`aws-config` 只保存各 Profile 的区域。刷新失败会清除共享凭证。多集群检查要求 `kubectl auth whoami` 返回预期的 STS 角色 ARN；自定义用户名可能导致 `enforce` 拒绝启动。
-
-在 Pi 中显式指定环境，不自动识别：
-
-```sh
-!aws sts get-caller-identity --profile staging
-!kubectl --context staging-agent get pods -n default
-```
+`model: null` 沿用 Pi 默认模型。只有工具确实需要时，才把工作区外的路径（例如 Node 或工具安装目录）加入 `extra_read_only`。禁读凭证目录可能影响 Docker、GitHub、Google Cloud 和 Azure CLI 登录。仅在可信终端中设置 `clipboard_osc52: true`。
 
 ## 6. 日常使用与验证
 
 1. 普通终端 A：`pi-aws-login`，保持运行。先校验账号与角色，再发布临时凭证。AWS CLI 可能复用缓存。Ctrl+C 停止并尝试清理文件。
 2. 终端 B：进入项目目录，执行 `pi-check` 查看结果，再运行 `pi-safe`（覆盖安装后可用 `pi`）。
-3. 如果之后才登录或权限发生变化，在 Pi 内执行 `!pi-check`。EKS 用户可再执行 `!kubectl auth can-i delete pods -n default`，预期 `no`（退出码 1），不会删除资源。
+3. 如果之后才登录或权限发生变化，在 Pi 内执行 `!pi-check`。EKS 用户可再执行 `!kubectl auth can-i delete pods -n default`（第 7 步的多集群配置需加 `--context <名称>`），预期 `no`（退出码 1），不会删除资源。
 
 | `preflight` | 启动行为 |
 | --- | --- |
@@ -306,7 +264,50 @@ users:
 
 启用后，每次启动（包括 `--version` 和 `--continue`）都在同一个沙箱内检查。预期禁止列出 `~/.aws`、`~/.kube`、`~/.ssh`，目录不存在可能返回 `UNKNOWN`。未启用的集成直接跳过。**启动时专用凭证文件不存在，哪怕是 `enforce`，也会跳过云检查。** 文件存在但身份无法验证则判定失败。
 
-STS 只验证身份，**不检查 AWS 删除权限**。EKS 预期当前 Context 匹配，允许读取 Pod 和日志；拒绝删除 Pod、Deployment、Service，修改或更新 Deployment，读取或列出 Secrets，以及 Pod exec。检查只是当前快照，不持续拦截。手动检查不会关闭已有会话。
+STS 只验证身份，**不检查 AWS 删除权限**。EKS 预期在配置的 Context 中允许读取 Pod 和日志；拒绝删除 Pod、Deployment、Service，修改或更新 Deployment，读取或列出 Secrets，以及 Pod exec。检查只是当前快照，不持续拦截。手动检查不会关闭已有会话。
+
+## 7. 多账户（可选）
+
+Pi 需要同时访问多个 AWS 账户或 EKS 集群时使用。本节替代第 4.2 步和第 5 步的 JSON；请先完成第 1 步，为每个账户做第 3 步，为每个集群做第 4.1 步。不要把任何条目指向管理员角色。
+
+1. **宿主机 `~/.aws/config`：** 一个 SSO session，每个账户各一个来源 Profile 和一个 Agent Profile。共用同一 SSO session 的账户只需在浏览器登录一次。
+
+```ini
+[sso-session company]
+sso_start_url = https://example.awsapps.com/start
+sso_region = eu-west-1
+sso_registration_scopes = sso:account:access
+
+[profile company-dev]
+sso_session = company
+sso_account_id = 111111111111
+sso_role_name = Example
+
+[profile ai-agent-dev]
+source_profile = company-dev
+role_arn = arn:aws:iam::111111111111:role/AI-Agent-ReadOnly
+role_session_name = pi-agent
+duration_seconds = 1800
+
+[profile company-prod]
+sso_session = company
+sso_account_id = 222222222222
+sso_role_name = Example
+
+[profile ai-agent-prod]
+source_profile = company-prod
+role_arn = arn:aws:iam::222222222222:role/AI-Agent-ReadOnly
+role_session_name = pi-agent
+duration_seconds = 1800
+```
+
+2. **宿主机 `~/.kube/config`：** 每个集群都要有对应的 context。缺少时，用任意能描述该集群的 Profile 添加，例如 `aws eks update-kubeconfig --profile company-dev --region us-east-1 --name dev-eks --alias DEV-EKS`。可以从管理员 context 复制：只保留地址、证书和 token 参数。带 `--role-arn` 或使用其他认证方式的 context 会被拒绝。
+3. **`~/.config/pi-safe/config.json`：** 把 `aws` 改为 `accounts` 列表，把 `kubernetes` 改为 `clusters` 列表，参考[多账户示例](config/config.multi-account.example.json)。`name` 是沙箱内使用的 Profile 名（字母、数字、`_`、`-`，不可重复，不能叫 `default`）。`context` 是宿主机上的 context 名；`account` 指定该集群使用哪个账户的角色。
+4. **普通终端：** 运行 `pi-kubeconfig`。它根据所列宿主机 context 生成 `sandbox-kubeconfig`，只替换身份：`aws eks get-token` 改用 AWS CLI 绝对路径和 `AWS_PROFILE=<账户名>`。已有文件备份为 `sandbox-kubeconfig.bak`。修改 `clusters` 后重新运行。
+5. **普通终端 A：** 运行 `pi-aws-login`。逐个校验账户；失败的账户连同 AWS CLI 报错一起打印并跳过，其余照常发布。
+6. **项目终端 B：** 运行 `pi-check`，再运行 `pi`/`pi-safe`。在 Pi 内必须明确指定目标：`aws --profile prod s3 ls`、`kubectl --context PROD-EKS get pods`。没有默认 Profile，也没有 current-context，漏写时直接失败，不会误连到其他账户。
+
+`pi-check` 和启动检查会校验每个已发布的账户，并用 `--context` 逐个检查集群。未发布的账户，以及角色尚未获得 Access Entry 的集群（`Unauthorized`），显示 `SKIPPED`，不会阻止 `enforce`；身份不符、`UNKNOWN` 或权限不符合预期仍会阻止启动。可以逐个添加账户和集群；原有单账户格式无需修改。
 
 ## 更新、卸载与排错
 

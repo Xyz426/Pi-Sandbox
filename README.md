@@ -4,7 +4,7 @@
 
 Run Pi and its ordinary child processes inside the macOS Codex sandbox. Keep your Pi login, sessions, skills and extensions. No Docker, additional model calls, daemon or pip packages.
 
-**Choose a path:** Local development: §§1–2 only. AWS: add §§3, 5–6. AWS + EKS: follow §§1–6. Skip provisioning if an administrator already set it up.
+**Choose a path:** Local development: §§1–2 only. AWS: add §§3, 5–6. AWS + EKS: follow §§1–6. Several accounts or clusters: §§1, 3, 4.1, then §7. Skip provisioning if an administrator already set it up.
 
 ```text
 Host: ~/.aws/config → pi-aws-login → STS role check → temporary credentials
@@ -32,8 +32,6 @@ Persist the PATH export if needed. No sudo. The installer copies scripts, saves 
 ## 2. Local development
 
 Change to the project you want to edit, not your home directory. Run `pi-safe` or `pi-safe --continue`. Pi arguments are forwarded. Use `pi-check` in a project terminal or `!pi-check` inside Pi. **No AWS account? You're done.**
-
-For multiple accounts or clusters, read [Multiple environments](#multiple-environments) before steps 3–5.
 
 ## 3. AWS: create a dedicated IAM role and two profiles
 
@@ -190,8 +188,8 @@ For local use keep the installed defaults. For AWS only set `kubernetes.enabled`
 {
   "preflight": "enforce",
   "pi": {
-    "model": "openai/gpt-6.3-astra",
-    "clipboard_osc52": true
+    "model": null,
+    "clipboard_osc52": false
   },
   "sandbox": {
     "network_access": true,
@@ -205,11 +203,7 @@ For local use keep the installed defaults. For AWS only set `kubernetes.enabled`
       "~/.bash_history",
       "~/.codex/auth.json"
     ],
-    "extra_read_only": [
-      "~/.codex/packages",
-      "~/.hermes/node",
-      "~/Library/LaunchAgents"
-    ],
+    "extra_read_only": [],
     "extra_writable": []
   },
   "aws": {
@@ -238,7 +232,7 @@ For local use keep the installed defaults. For AWS only set `kubernetes.enabled`
 | `sso_profile`, `agent_profile` | Source and target profile names from §3 without `profile `. |
 | `account_id`, `role_name`, `region` | Target account as a string, role name (not ARN) and workload region. |
 | `session_hours`, `refresh_minutes` | Local refresh window (hours) and maximum check interval (minutes), not STS lifetime. |
-| `context`, `namespace` | Expected current context and probe scope, not permission grants. |
+| `context`, `namespace` | Context and namespace to probe, not permission grants. |
 
 ### Built-in sandbox permissions
 
@@ -252,49 +246,13 @@ Empty path lists keep these rules. Pi-Sandbox adds your paths to the Codex `:wor
 | `~/.pi/agent` | Read/write for shared sessions, OAuth and locks, except below |
 | `bin/`, `extensions/`, `git/`, `install/`, `skills/`, `settings.json` under `~/.pi/agent` | Read-only |
 
-If the example model is unavailable, set `model` to `null`. Adjust `~/.hermes/node` to your Node installation. Blocking credential paths can prevent Docker, GitHub, Google Cloud and Azure CLI logins. The example enables OSC 52 writes; use only with a trusted terminal.
-
-### Multiple environments
-
-Use [config.multi-env.example.json](config/config.multi-env.example.json) instead of the single-account example. **Every sandbox session can use every listed identity**, not just `default_profile`. Stop Pi and `pi-aws-login` before changing profiles.
-
-1. **Host AWS (§3):** keep one `[sso-session company]`. Repeat the source/agent pair for each account, e.g. `company-dev` → `agent-dev`, `company-staging` → `agent-staging`, `company-prod` → `agent-prod`. Update `sso_account_id`, `source_profile`, `role_arn` and region. Each source uses `sso_session = company`. Verify each target ARN.
-2. **EKS (§4, optional):** authorize each cluster separately. Instead of §4.2, run the block below with a fresh dedicated file. Replace cluster names and regions. Each user needs its own sandbox `AWS_PROFILE`, not the host profile. As in §4.2, set each `command: aws` to the trusted absolute path.
-
-```sh
-(
-  set -eu
-  umask 077
-  file="$HOME/.config/pi-safe/sandbox-kubeconfig"
-  if [ -e "$file" ] || [ -L "$file" ]; then echo 'File exists; review it first.'; exit 1; fi
-  add_cluster() {
-    aws eks update-kubeconfig --profile "$1" --region "$2" --name "$3" \
-      --alias "$4" --user-alias "$4" --kubeconfig "$file"
-    kubectl --kubeconfig "$file" config set-credentials "$4" --exec-env="AWS_PROFILE=$5"
-  }
-  add_cluster agent-dev us-east-1 example-qa qa-agent dev
-  add_cluster agent-dev us-east-1 example-console console-agent dev
-  add_cluster agent-staging us-east-1 example-staging staging-agent staging
-  add_cluster agent-prod us-west-2 example-prod prod-agent prod
-  kubectl --kubeconfig "$file" config use-context qa-agent
-)
-```
-
-3. **Pi-Sandbox (§5):** edit `config.json` using the template. Match `sso_session` to the host session and each `agent_profile` to a host target. Keys under `profiles` are sandbox names. Remove unused entries. Set `default_context` to the file's current context; `namespace` scopes checks only. For AWS alone set `kubernetes.enabled` to `false`.
-4. **Verify (§6):** one `pi-aws-login` verifies all roles before replacing `credentials`. `aws-config` holds only per-profile regions. A failed refresh removes shared credentials. Multi-context checks require `kubectl auth whoami` to return the expected STS role ARN; custom usernames may fail `enforce`.
-
-Inside Pi, use explicit selectors; no automatic environment routing:
-
-```sh
-!aws sts get-caller-identity --profile staging
-!kubectl --context staging-agent get pods -n default
-```
+`model: null` keeps Pi's default model. Add read-only paths (for example a Node or tool installation outside the workspace) to `extra_read_only` only if a tool needs them. Blocking credential paths can prevent Docker, GitHub, Google Cloud and Azure CLI logins. Set `clipboard_osc52: true` only with a trusted terminal.
 
 ## 6. Daily use and verification
 
 1. Host terminal A: `pi-aws-login`. Leave it open. Ctrl+C stops refresh and attempts to remove the shared file. It verifies the account and role before publishing credentials. AWS CLI may reuse cached sessions.
 2. Terminal B in a project: run `pi-check`, inspect results, then `pi-safe` (or `pi` with override).
-3. Inside Pi use `!pi-check` after a later login or policy change. For EKS, `!kubectl auth can-i delete pods -n default` should print `no` (exit 1). This does not delete anything.
+3. Inside Pi use `!pi-check` after a later login or policy change. For EKS, `!kubectl auth can-i delete pods -n default` (add `--context <name>` with §7) should print `no` (exit 1). This does not delete anything.
 
 | `preflight` | Startup behavior |
 | --- | --- |
@@ -304,7 +262,50 @@ Inside Pi, use explicit selectors; no automatic environment routing:
 
 Enabled checks run inside the same sandbox on every invocation, including `--version` and `--continue`. Directory listing should be denied for `~/.aws`, `~/.kube`, `~/.ssh`; missing directories can return `UNKNOWN`. Disabled integrations are skipped. **No dedicated credential file at startup?** Cloud probes are skipped, even in `enforce`. An existing but unusable file fails the identity check.
 
-STS verifies identity, **not AWS delete permissions**. For EKS, expect the configured context, Pod and log reads allowed, and denial of Pod/Deployment/Service deletion, Deployment edits, Secret reads and Pod exec. Checks are a snapshot, not continuous enforcement. Manual checks never close an existing session.
+STS verifies identity, **not AWS delete permissions**. For EKS, expect Pod and log reads allowed in the configured context, and denial of Pod/Deployment/Service deletion, Deployment edits, Secret reads and Pod exec. Checks are a snapshot, not continuous enforcement. Manual checks never close an existing session.
+
+## 7. Multiple accounts (optional)
+
+Use this when Pi needs several AWS accounts or EKS clusters at once. It replaces §4.2 and the §5 JSON; do §1, §3 for each account and §4.1 for each cluster first. Never point an entry at an administrator role.
+
+1. **Host `~/.aws/config`:** one SSO session, one source profile per account and one agent profile per account. Accounts sharing an SSO session need a single browser login.
+
+```ini
+[sso-session company]
+sso_start_url = https://example.awsapps.com/start
+sso_region = eu-west-1
+sso_registration_scopes = sso:account:access
+
+[profile company-dev]
+sso_session = company
+sso_account_id = 111111111111
+sso_role_name = Example
+
+[profile ai-agent-dev]
+source_profile = company-dev
+role_arn = arn:aws:iam::111111111111:role/AI-Agent-ReadOnly
+role_session_name = pi-agent
+duration_seconds = 1800
+
+[profile company-prod]
+sso_session = company
+sso_account_id = 222222222222
+sso_role_name = Example
+
+[profile ai-agent-prod]
+source_profile = company-prod
+role_arn = arn:aws:iam::222222222222:role/AI-Agent-ReadOnly
+role_session_name = pi-agent
+duration_seconds = 1800
+```
+
+2. **Host `~/.kube/config`:** every cluster needs a context there. If one is missing, add it with any profile that can describe the cluster, for example `aws eks update-kubeconfig --profile company-dev --region us-east-1 --name dev-eks --alias DEV-EKS`. Admin contexts are fine to copy from: only the server, CA and token arguments are kept. Contexts that pass `--role-arn` or use another authenticator are refused.
+3. **`~/.config/pi-safe/config.json`:** replace `aws` with an `accounts` list and `kubernetes` with a `clusters` list, as in the [multi-account example](config/config.multi-account.example.json). `name` is the profile Pi uses inside the sandbox (letters, digits, `_`, `-`; unique; not `default`). `context` is the host context name; `account` is the entry whose role that cluster uses.
+4. **Host terminal:** `pi-kubeconfig`. It writes `sandbox-kubeconfig` from the listed host contexts and swaps only the identity: `aws eks get-token` runs with the absolute AWS CLI path and `AWS_PROFILE=<account name>`. An existing file is kept as `sandbox-kubeconfig.bak`. Rerun after editing `clusters`.
+5. **Host terminal A:** `pi-aws-login`. It verifies every account; failures are printed with the AWS CLI error and left out, the rest are published.
+6. **Terminal B in a project:** `pi-check`, then `pi`/`pi-safe`. Inside Pi always name the target: `aws --profile prod s3 ls`, `kubectl --context PROD-EKS get pods`. There is no default profile and no current context, so a bare command fails instead of reaching an unintended account.
+
+`pi-check` and preflight verify each published account and probe each cluster with `--context`. Accounts not published and clusters whose role has no access entry yet (`Unauthorized`) show `SKIPPED` and do not block `enforce`; an identity mismatch, `UNKNOWN` result or unexpected permission still does. Add accounts and clusters one by one; the single-account format keeps working unchanged.
 
 ## Update, uninstall and troubleshooting
 

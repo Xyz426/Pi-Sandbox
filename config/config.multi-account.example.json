@@ -1,0 +1,52 @@
+{
+  "preflight": "enforce",
+  "pi": {
+    "model": null,
+    "clipboard_osc52": false
+  },
+  "sandbox": {
+    "network_access": true,
+    "deny_read": [
+      "~/.docker/config.json",
+      "~/.config/gh",
+      "~/.config/gcloud",
+      "~/.azure",
+      "~/.netrc",
+      "~/.zsh_history",
+      "~/.bash_history",
+      "~/.codex/auth.json"
+    ],
+    "extra_read_only": [],
+    "extra_writable": []
+  },
+  "aws": {
+    "enabled": true,
+    "session_hours": 4,
+    "refresh_minutes": 8,
+    "accounts": [
+      {
+        "name": "dev",
+        "sso_profile": "company-dev",
+        "agent_profile": "ai-agent-dev",
+        "account_id": "111111111111",
+        "role_name": "AI-Agent-ReadOnly",
+        "region": "us-east-1"
+      },
+      {
+        "name": "prod",
+        "sso_profile": "company-prod",
+        "agent_profile": "ai-agent-prod",
+        "account_id": "222222222222",
+        "role_name": "AI-Agent-ReadOnly",
+        "region": "eu-west-1"
+      }
+    ]
+  },
+  "kubernetes": {
+    "enabled": true,
+    "clusters": [
+      {"context": "DEV-EKS", "account": "dev", "namespace": "apps"},
+      {"context": "PROD-EKS", "account": "prod", "namespace": "apps"}
+    ]
+  }
+}

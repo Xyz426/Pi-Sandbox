@@ -12,7 +12,8 @@ if sys.argv[1:] not in ([], ['--override']):
 os.umask(0o077)
 root = Path.home() / '.config/pi-safe'
 bin_dir = Path.home() / '.local/bin'
-commands = {'pi-safe': 'launcher.py', 'pi-aws-login': 'refresh.py', 'pi-check': 'check.py'}
+commands = {'pi-safe': 'launcher.py', 'pi-aws-login': 'refresh.py', 'pi-check': 'check.py',
+            'pi-kubeconfig': 'contexts.py'}
 marker = root / '.pi-sandbox'
 if root.is_symlink() or (root.exists() and not marker.is_file()):
     sys.exit(f'Refusing to overwrite an unmanaged directory: {root}')

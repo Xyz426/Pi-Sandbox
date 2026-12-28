@@ -1,6 +1,6 @@
 # EKS / Kubernetes
 
-Complete [AWS setup](aws-setup.md) first. Install `kubectl` and rerun `./install.sh` if installed later. Examples use `example-eks` in `us-east-1`, context `agent`, namespace `default`. Replace all sample values. Never copy an administrator kubeconfig.
+Complete [AWS setup](aws-setup.md) first. Install `kubectl` and rerun `./install.sh` if installed later. Examples use `example-eks` in `us-east-1`, context `agent`, namespace `default`. Replace all sample values. Never copy an administrator kubeconfig by hand. Several clusters or accounts: see README §7, where `pi-kubeconfig` copies host contexts and replaces their identity with the agent role. 多集群或多账户请看 README 第 7 步。
 
 ## 1. Authorize the IAM role / 授权目标角色
 
@@ -34,8 +34,6 @@ aws eks associate-access-policy --profile company-sso --region us-east-1 \
 [Access entries](https://docs.aws.amazon.com/eks/latest/userguide/access-entries.html) · [Policy permissions](https://docs.aws.amazon.com/eks/latest/userguide/access-policy-permissions.html)
 
 ## 2. Generate an isolated kubeconfig / 独立配置
-
-Multiple contexts: **set** each user's `AWS_PROFILE` instead of removing it. Follow [these steps](../README.md#multiple-environments) instead of §§2–3. 多环境请改用[多集群步骤](../README.zh-CN.md#多环境配置)，不要删除 `AWS_PROFILE`。
 
 Use a fresh file and the agent profile with `eks:DescribeCluster`. In a host terminal run:
 

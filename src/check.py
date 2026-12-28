@@ -1,4 +1,5 @@
 #!/usr/bin/python3 -I
+import configparser
 import errno
 import json
 import os
@@ -9,20 +10,59 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PRIVATE, ROOT, load, profiles, sandbox
-from refresh import matches_role, verify
+from common import PRIVATE, ROOT, accounts, clusters, load, multi, sandbox
+from refresh import verify
 
 
 def decision(code, text):
     return {(0, 'yes'): 'ALLOW', (1, 'no'): 'DENY'}.get((code, text.strip()), 'UNKNOWN')
 
 
+UNAUTHORIZED = 'UNAUTHORIZED'
+ALLOWED = ('get pods', 'get pods --subresource=log')
+DENIED = ('delete pods', 'delete deployments.apps', 'delete services', 'patch deployments.apps',
+          'update deployments.apps', 'get secrets', 'list secrets', 'create pods --subresource=exec')
+
+
 def query(*args):
     try:
         p = subprocess.run(args, text=True, capture_output=True, timeout=15)
-        return p.returncode, p.stdout.strip()
     except (OSError, subprocess.TimeoutExpired):
         return -1, ''
+    if p.returncode and 'Unauthorized' in p.stderr:
+        return p.returncode, UNAUTHORIZED
+    return p.returncode, p.stdout.strip()
+
+
+def published():
+    parser = configparser.ConfigParser(interpolation=None)
+    try:
+        parser.read(ROOT / 'credentials')
+    except configparser.Error:
+        return set()
+    return set(parser.sections())
+
+
+def identity(aws, tools, account):
+    args = [tools['aws'], 'sts', 'get-caller-identity', '--output', 'json']
+    if multi(aws):
+        args += ['--profile', account['name']]
+    code, text = query(*args)
+    if code:
+        return 'UNKNOWN'
+    try:
+        verify(account, json.loads(text))
+    except (KeyError, TypeError, ValueError):
+        return 'MISMATCH'
+    return 'OK'
+
+
+def probes(tools, cluster):
+    base = (tools['kubectl'], '--context', cluster['context'], 'auth', 'can-i', '-n', cluster['namespace'])
+    answers = [(action, query(*base, *action.split())) for action in ALLOWED + DENIED]
+    if any(text == UNAUTHORIZED for _, (_, text) in answers):
+        return None  # The role has no access entry on this cluster yet.
+    return [(action, decision(*answer)) for action, answer in answers]
 
 
 def check(cfg, tools, startup=False):
@@ -49,47 +89,37 @@ def check(cfg, tools, startup=False):
         except OSError:
             print('Agent credentials UNKNOWN')
             return False
-    for name, p in profiles(aws).items():
-        code, text = query(tools['aws'], 'sts', 'get-caller-identity', '--output', 'json', '--profile', name)
-        try:
-            verify(p, json.loads(text) if not code else {})
-            print(f"AWS {name}: {p['account_id']} / {p['role_name']} (identity only)")
-        except (KeyError, TypeError, ValueError, AttributeError):
-            print(f'AWS {name}: identity mismatch or UNKNOWN')
-            ok = False
-    if not kube['enabled'] or not ok:
+    accts = accounts(aws)
+    # In the multi-account form an account pi-aws-login could not verify is simply absent.
+    present = published() if multi(aws) else {a['name'] for a in accts}
+    active = [a for a in accts if a['name'] in present]
+    if not active:
+        print('No account published yet: run pi-aws-login in a host terminal first.')
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = dict(zip([a['name'] for a in active], pool.map(lambda a: identity(aws, tools, a), active)))
+    for account in accts:
+        result = results.get(account['name'], 'SKIPPED')
+        label = {'OK': f"{account['role_name']} (identity only)", 'SKIPPED': 'SKIPPED (not published)',
+                 'MISMATCH': 'identity mismatch or invalid response'}.get(result, 'identity UNKNOWN')
+        print(f"AWS {account['name']}: {label}")
+        ok &= result in ('OK', 'SKIPPED')
+    if not kube['enabled']:
         return ok
-    cli = tools['kubectl']
-    default = kube.get('default_context') if 'contexts' in kube else kube['context']
-    if query(cli, 'config', 'current-context') != (0, default):
-        print(f'Expected Kubernetes current-context: {default}')
-        return False
-    for name, ctx in kube.get('contexts', {default: kube}).items():
-        print(f"Context: {name}, namespace: {ctx['namespace']}")
-        if 'contexts' in kube:
-            p = aws['profiles'][ctx['aws_profile']]
-            code, user = query(cli, 'auth', 'whoami', '--context', name, '-o', 'jsonpath={.status.userInfo.username}')
-            if code or not matches_role(p, user):
-                print(f"Expected EKS role for {ctx['aws_profile']}; identity mismatch or UNKNOWN")
-                ok = False
-                continue
-        ok &= permissions(cli, name, ctx['namespace'])
-    return ok
-
-
-def permissions(cli, context, ns):
-    ok = True
-    allowed = ('get pods', 'get pods --subresource=log')
-    denied = ('delete pods', 'delete deployments.apps', 'delete services', 'patch deployments.apps',
-              'update deployments.apps', 'get secrets', 'list secrets', 'create pods --subresource=exec')
-
-    def probe(action):
-        return action, decision(*query(cli, 'auth', 'can-i', '-n', ns, *action.split(), '--context', context))
-
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for action, result in pool.map(probe, allowed + denied):
-            expected = 'ALLOW' if action in allowed else 'DENY'
-            print(f'{action}: {result}' + ('' if result == expected else f' (expected {expected})'))
+    ready = [c for c in clusters(kube) if results.get(c['account']) == 'OK']
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        found = dict(zip([c['context'] for c in ready], pool.map(lambda c: probes(tools, c), ready)))
+    for cluster in clusters(kube):
+        name = cluster['context']
+        if name not in found:
+            print(f"Context {name}: SKIPPED (account {cluster['account']} not verified)")
+            continue
+        if found[name] is None:
+            print(f'Context {name}: SKIPPED (Unauthorized: no EKS access entry for this role)')
+            continue
+        print(f"Context {name}, namespace: {cluster['namespace']}")
+        for action, result in found[name]:
+            expected = 'ALLOW' if action in ALLOWED else 'DENY'
+            print(f'  {action}: {result}' + ('' if result == expected else f' (expected {expected})'))
             ok &= result == expected
     return ok
 

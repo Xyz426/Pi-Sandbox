@@ -1,10 +1,8 @@
 # AWS SSO → dedicated agent role / 专用受限角色
 
-Skip this page for local development. Pi-Sandbox never creates IAM resources. Use AWS CLI v2 with `configure export-credentials` and an existing [SSO profile](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html). If you installed AWS CLI later, rerun `./install.sh`.
+Skip this page for local development. Pi-Sandbox never creates IAM resources. Use AWS CLI v2 with `configure export-credentials` and an existing [SSO profile](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sso.html). If you installed AWS CLI later, rerun `./install.sh`. Several accounts: create one role and agent profile per account, then follow README §7.
 
 仅在宿主机操作。示例账号、区域和名称均需替换。如果已有专用角色，核对权限后从第 2 步开始。没有 IAM 管理权限时请联系管理员，不要改用管理员角色作为 Agent 身份。
-
-Multiple accounts: share one named SSO session and configure a target role per account. [Setup](../README.md#multiple-environments) · [多账号配置](../README.zh-CN.md#多环境配置)
 
 ## 0. Host login / 宿主机登录
 
