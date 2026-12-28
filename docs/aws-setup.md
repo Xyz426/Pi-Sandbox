@@ -4,6 +4,23 @@ Skip this page for local development. Pi-Sandbox never creates IAM resources. Us
 
 仅在宿主机操作。示例账号、区域和名称均需替换。如果已有专用角色，核对权限后从第 2 步开始。没有 IAM 管理权限时请联系管理员，不要改用管理员角色作为 Agent 身份。
 
+## 0. Host login / 宿主机登录
+
+Run `aws configure sso --profile company-sso` or reuse an approved profile. Below is a sanitized `~/.aws/config` example, **not** a replacement for your file. The SSO region is where Identity Center runs, not necessarily the region hosting EKS. The example uses one account; in a cross-account setup use the source account here and in trust, and the target account for the agent role.
+
+```ini
+[sso-session company]
+sso_start_url = https://example.awsapps.com/start
+sso_region = eu-west-1
+sso_registration_scopes = sso:account:access
+
+[profile company-sso]
+sso_session = company
+sso_account_id = 123456789012
+sso_role_name = Example
+region = us-east-1
+```
+
 ## 1. Create `AI-Agent-ReadOnly` / 创建 IAM 角色
 
 In the target account: **IAM → Roles → Create role → Custom trust policy**. Have an administrator identify the source IAM role under IAM Roles. Copy its **full IAM ARN including its path**, not the temporary `arn:aws:sts::…:assumed-role/…` returned by STS. For Identity Center, the path can include the SSO region, which may differ from your application region.
@@ -36,7 +53,7 @@ The account principal **must** remain restricted by the condition. Confirm the s
   "Statement": [{
     "Effect": "Allow",
     "Action": "eks:DescribeCluster",
-    "Resource": "arn:aws:eks:us-east-1:123456789012:cluster/YOUR_CLUSTER"
+    "Resource": "arn:aws:eks:us-east-1:123456789012:cluster/example-eks"
   }]
 }
 ```
@@ -45,10 +62,10 @@ The account principal **must** remain restricted by the condition. Confirm the s
 
 ## 2. Configure the host / 宿主机 Profile
 
-Append to `~/.aws/config` without replacing your SSO settings. `company-sso` is your existing login profile; `agent` is a new [AssumeRole profile](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-role.html). Use the **target account** in `role_arn`. The 1,800 seconds are for one STS session, not the four-hour refresh window.
+Append to `~/.aws/config` without replacing your SSO settings. `company-sso` is your existing login profile; `ai-agent-readonly` is a new [AssumeRole profile](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-role.html). Use the **target account** in `role_arn`. The 1,800 seconds are for one STS session, not the four-hour refresh window.
 
 ```ini
-[profile agent]
+[profile ai-agent-readonly]
 source_profile = company-sso
 role_arn = arn:aws:iam::123456789012:role/AI-Agent-ReadOnly
 role_session_name = pi-agent
@@ -60,18 +77,18 @@ Verify outside Pi. Expect `arn:aws:sts::123456789012:assumed-role/AI-Agent-ReadO
 
 ```sh
 aws sso login --profile company-sso
-aws sts get-caller-identity --profile agent --query Arn --output text
+aws sts get-caller-identity --profile ai-agent-readonly --query Arn --output text
 ```
 
 ## 3. Configure Pi-Sandbox / 配置并验证
 
-Replace only the `aws` section in `~/.config/pi-safe/config.json`. Use the exact target account ID as a string and role name, not an ARN.
+Replace only the `aws` section in `~/.config/pi-safe/config.json`. Use the exact target account ID as a string and role name, not an ARN. For AWS only, keep `kubernetes.enabled` false. For both services see the [full example](../config/config.aws-eks.example.json).
 
 ```json
 {
   "enabled": true,
   "sso_profile": "company-sso",
-  "agent_profile": "agent",
+  "agent_profile": "ai-agent-readonly",
   "account_id": "123456789012",
   "role_name": "AI-Agent-ReadOnly",
   "region": "us-east-1",

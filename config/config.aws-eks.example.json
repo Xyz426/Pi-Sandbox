@@ -1,0 +1,28 @@
+{
+  "preflight": "enforce",
+  "pi": {
+    "model": null,
+    "clipboard_osc52": false
+  },
+  "sandbox": {
+    "network_access": true,
+    "deny_read": ["~/.netrc", "~/.config/gh", "~/.docker/config.json"],
+    "extra_read_only": ["~/Library/LaunchAgents"],
+    "extra_writable": []
+  },
+  "aws": {
+    "enabled": true,
+    "sso_profile": "company-sso",
+    "agent_profile": "ai-agent-readonly",
+    "account_id": "123456789012",
+    "role_name": "AI-Agent-ReadOnly",
+    "region": "us-east-1",
+    "session_hours": 4,
+    "refresh_minutes": 8
+  },
+  "kubernetes": {
+    "enabled": true,
+    "context": "agent",
+    "namespace": "default"
+  }
+}

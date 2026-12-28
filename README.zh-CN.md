@@ -1,14 +1,21 @@
 # Pi-Sandbox
 
-[English](README.md) · [安全边界](docs/security.md) · [架构](docs/architecture.md)
+[English](README.md) · [架构](docs/architecture.md) · [安全边界](docs/security.md)
 
-用 macOS 上的 Codex Sandbox 运行整个 Pi 和普通子进程。无需 Docker、额外模型调用或常驻服务。AWS 和 EKS 默认关闭。
+在 macOS 上通过 Codex Sandbox 运行整个 Pi 及普通子进程。继续使用原来的登录、会话、Skills 和 Extensions，不需要 Docker、额外模型调用、常驻服务或第三方 Python 包。
 
-**适用于可信项目。** 默认允许联网，沿用 Pi 登录、会话和扩展。工作区主要限制写入，其他项目的 `.env` 等文件可能仍可读。工具不会自动把 AWS 角色变成只读角色。
+**按用途选择步骤**：本地开发只做第 1–2 步；需要 AWS 再做第 3、5、6 步；需要 AWS + EKS 就按顺序做完。已有管理员配置好的云资源，不要重复创建。
 
-## 安装
+```text
+宿主机 ~/.aws/config → pi-aws-login → STS 校验角色 → 临时 credentials
+                                                        ↓ 只读
+~/.config/pi-safe/config.json → pi-safe → Codex 沙箱 → Pi → aws
+                                      sandbox-kubeconfig → kubectl → aws eks get-token
+```
 
-先准备好 `/usr/bin/python3` ≥ 3.9（Xcode Command Line Tools）、已登录的 [Pi](https://github.com/earendil-works/pi) 和支持 `codex sandbox -P` 的 [Codex CLI](https://developers.openai.com/codex/cli/)。不要使用 sudo。已有手工安装版本请先看[迁移说明](docs/troubleshooting.md)。
+## 1. 在 macOS 上安装
+
+在可信的普通终端中操作，不要在 Pi 内安装。准备好 Xcode Command Line Tools（缺少时运行 `xcode-select --install`）、已登录模型的 [Pi](https://github.com/earendil-works/pi) 和 [Codex CLI](https://developers.openai.com/codex/cli/)。确认 `/usr/bin/python3` ≥ 3.9，`codex sandbox --help` 支持 `-P`。使用云功能另需 [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)，使用 EKS 还需 [kubectl](https://kubernetes.io/docs/tasks/tools/install-kubectl-macos/)。工具安装或路径变化后，重跑安装脚本。[手工安装的旧版本如何迁移？](docs/troubleshooting.md)
 
 ```sh
 git clone https://github.com/Xyz426/Pi-Sandbox.git
@@ -16,71 +23,235 @@ cd Pi-Sandbox
 ./install.sh
 export PATH="$HOME/.local/bin:$PATH"
 pi-safe --version
-pi-check
 ```
 
-如有需要，把上面的 PATH 设置加入 `~/.zshrc`。之后切换到实际项目目录再运行：
+如有需要，把 PATH 设置加入 Shell 启动文件。不用 sudo。安装器复制程序，将检测到的绝对路径写入 `~/.config/pi-safe/tools.json`，按[本地模板](config/config.example.json)生成 `config.json`。**不会创建任何 AWS 或 EKS 资源。**
 
-- `pi-safe`：启动 Pi；`pi-safe --continue` 继续会话。不要在用户主目录启动。
-- `pi-check`：从项目终端执行；在 Pi 中用 `!pi-check`。`UNKNOWN` 表示未能验证，不代表拒绝。
-- `pi-aws-login`：可选，在另一个普通终端运行。默认维护 4 小时，每隔最多 8 分钟检查一次，Ctrl+C 提前结束。
+**可选：让 `pi` 默认进入沙箱。** 把上面的安装命令换成 `./install.sh --override`。它向普通文件 `~/.zshrc` 追加一行带标记的 PATH 设置，不覆盖原程序。重新打开 zsh，`type -a pi` 第一项应为 `~/.config/pi-safe/bin/pi`。先移除同名 alias 或函数。此后 `pi` 等同 `pi-safe`，`pi-native` 则运行**沙箱外的原版 Pi**。未继承此 PATH 或使用绝对路径的 IDE、Orca 仍需显式指定 `pi-safe`。
 
-## 让 pi 默认进入沙箱（可选，仅 zsh）
+## 2. 本地开发
 
-安装时改用 `./install.sh --override`。打开新的 zsh 终端，运行 `type -a pi`，第一项应为 `~/.config/pi-safe/bin/pi`。此后 `pi --continue` 默认进入沙箱；`pi-native` 则运行**不受沙箱保护**的原版 Pi。
+切换到要编辑的项目目录，别在用户主目录启动。执行 `pi-safe` 或 `pi-safe --continue`，原生 Pi 参数会继续传递。项目终端可以执行 `pi-check`，Pi 内使用 `!pi-check`。**只做本地开发，到这里就安装好了。**
 
-安装器只向普通文件 `~/.zshrc` 追加一行带标记的 PATH 配置，不替换原程序。请先移除同名 alias 或函数。更新时保留此模式；如需恢复，停止会话，运行 `./uninstall.sh && ./install.sh` 并重新打开终端。未继承这个 PATH 或直接使用绝对路径的 IDE、Orca 等仍需显式指定 `pi-safe`。
+## 3. AWS：创建专用 IAM Role 并配置两个 Profile
 
-## 配置
+`AI-Agent-ReadOnly` 是示例中**由你或管理员创建**的角色，不是 AWS 自带的角色。无需新建 SSO 用户或长期密钥。以下均为占位值。示例假定同一账号；如果跨账号，SSO 和信任策略填写来源账号，Agent 角色和 EKS 使用目标账号。
 
-编辑 `~/.config/pi-safe/config.json`，修改后重启 Pi。安装器不会覆盖已有配置。`model` 为 `null` 时沿用 Pi 默认模型。需要 iTerm2 代理复制时设置 `clipboard_osc52: true`。额外路径使用绝对路径或 `~/`。默认禁止访问 `~/.aws`、`~/.kube` 和 `~/.ssh`。
+### 3.1 宿主机 SSO 与角色信任关系
 
-1. [配置 AWS SSO 和受限角色](docs/aws-setup.md)
-2. [配置 EKS 和检查权限](docs/eks-setup.md)
-3. [旧版迁移与常见问题](docs/troubleshooting.md)
+已有获准使用的 SSO Profile 可以直接复用；否则运行 `aws configure sso --profile company-sso`。向公司管理员确认登录地址、SSO 区域、账号和权限集名称。SSO 所在区域不一定是 EKS 所在区域。
 
-## AWS：先创建 Agent 专用角色（可选）
+在**目标账号**打开 **IAM → 角色 → 创建角色 → 自定义信任策略**。从 IAM 角色详情复制来源角色的完整 IAM ARN（包含路径），不要填 STS 返回的 `arn:aws:sts::…` 会话 ARN。替换下面两处来源账号和准确的角色路径。**不要删除 Condition**。同一来源角色的其他获授权用户也可能扮演目标角色。
 
-**`AI-Agent-ReadOnly` 是需要你或 AWS 管理员创建的 IAM Role，不是 AWS 默认角色。** 安装器不创建云资源。不使用 AWS 时，保留 `aws.enabled: false` 即可。
-
-```text
-宿主机 SSO Profile (company-sso) → sts:AssumeRole → AI-Agent-ReadOnly
-                                              → 沙箱只使用该角色的临时凭证
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Principal": {"AWS": "arn:aws:iam::123456789012:root"},
+    "Action": "sts:AssumeRole",
+    "Condition": {
+      "ArnEquals": {
+        "aws:PrincipalArn": "arn:aws:iam::123456789012:role/aws-reserved/sso.amazonaws.com/eu-west-1/AWSReservedSSO_Example_0123456789abcdef"
+      }
+    }
+  }]
+}
 ```
 
-1. 在目标账号打开 **IAM → 角色 → 创建角色 → 自定义信任策略**，只信任获准的 SSO 来源角色。确认来源有权对目标角色执行 `sts:AssumeRole`。不需要新建 SSO 用户或长期密钥。
-2. 给新角色绑定经审核的最小权限策略。原型使用 AWS 托管的 [AIDevOpsAgentAccessPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AIDevOpsAgentAccessPolicy.html)，它允许 `support:CreateCase` 等写操作，**不是严格只读**。严格只读场景请使用自定义策略。
-3. 按[信任策略、Profile 和配置示例](docs/aws-setup.md)设置宿主机 `~/.aws/config` 和 `~/.config/pi-safe/config.json`。`sso_profile` 是登录来源，`agent_profile` 是扮演受限角色的 Profile，两者不能混用。
-4. 普通终端运行 `pi-aws-login`，项目终端运行 `pi-check`。确认账号和角色符合预期。使用 EKS 还需要[单独授权该角色](docs/eks-setup.md)。
+确认来源角色有权对目标角色执行 `sts:AssumeRole`。将目标角色命名为 `AI-Agent-ReadOnly`。信任策略决定**谁能扮演它**，权限策略决定**它能做什么**。仅验证身份不需要额外的服务权限。本例为了生成 EKS 配置，可给目标角色添加以下最小权限策略：
 
-## 启动时自动检查权限
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [{
+    "Effect": "Allow",
+    "Action": "eks:DescribeCluster",
+    "Resource": "arn:aws:eks:us-east-1:123456789012:cluster/example-eks"
+  }]
+}
+```
 
-在 `~/.config/pi-safe/config.json` **最外层**添加或修改 `"preflight": "enforce"`，与 `"pi"`、`"sandbox"` 同级。更新不会覆盖旧配置；缺少该项等同于 `off`。下一次启动生效。以下是配置片段，不要覆盖其他字段：
+这只允许描述指定集群，不授予 Pod 访问权限。项目原型用过 AWS 托管策略 [AIDevOpsAgentAccessPolicy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AIDevOpsAgentAccessPolicy.html)，它包含 `support:CreateCase` 等写操作，**不是严格只读，也不是安装必需项**。如需更多权限，按需添加并检查实际授权。[AWS 配置补充说明](docs/aws-setup.md)
+
+### 3.2 文件一：`~/.aws/config`（仅宿主机）
+
+把下面几段合并到已有配置中，不要覆盖其他 Profile，也不要重复添加配置向导已经生成的 SSO 部分。`company-sso` 给人登录，`ai-agent-readonly` 负责扮演受限角色。不要用管理员 Profile 替代 Agent Profile。
+
+```ini
+[sso-session company]
+sso_start_url = https://example.awsapps.com/start
+sso_region = eu-west-1
+sso_registration_scopes = sso:account:access
+
+[profile company-sso]
+sso_session = company
+sso_account_id = 123456789012
+sso_role_name = Example
+region = us-east-1
+
+[profile ai-agent-readonly]
+source_profile = company-sso
+role_arn = arn:aws:iam::123456789012:role/AI-Agent-ReadOnly
+role_session_name = pi-agent
+duration_seconds = 1800
+region = us-east-1
+```
+
+在普通终端验证：
+
+```sh
+aws sso login --profile company-sso
+aws sts get-caller-identity --profile ai-agent-readonly --query Arn --output text
+```
+
+预期是 `arn:aws:sts::123456789012:assumed-role/AI-Agent-ReadOnly/pi-agent`，账号应是你的目标账号。**不匹配就停止操作。** 当前仅支持商业分区 `arn:aws`。只使用 AWS 可跳到第 5 步。
+
+## 4. EKS：为角色授权并生成独立 kubeconfig
+
+### 4.1 集群访问授权
+
+用目标账号里有授权管理权限的 Profile（示例为 `company-sso`）确认账号、集群、认证模式和已有条目：
+
+```sh
+aws sts get-caller-identity --profile company-sso --query Account --output text
+aws eks list-clusters --profile company-sso --region us-east-1
+aws eks describe-cluster --profile company-sso --region us-east-1 --name example-eks --query cluster.accessConfig.authenticationMode
+aws eks list-access-entries --profile company-sso --region us-east-1 --cluster-name example-eks
+```
+
+**接下来的两条命令会变更云端授权，只能由获批的管理员执行。** 认证模式必须是 `API` 或 `API_AND_CONFIG_MAP`。如果是 `CONFIG_MAP`，请联系集群管理员。已有 Access Entry 就跳过创建。先核对已有策略和 RBAC，重新关联相同策略可能改变原有范围，其他授权也可能额外放行。这里使用目标 IAM Role ARN，不是临时 STS ARN。
+
+```sh
+role=arn:aws:iam::123456789012:role/AI-Agent-ReadOnly
+aws eks create-access-entry --profile company-sso --region us-east-1 \
+  --cluster-name example-eks --principal-arn "$role" --type STANDARD
+```
+
+只给需要的命名空间分配查看权限：
+
+```sh
+role=arn:aws:iam::123456789012:role/AI-Agent-ReadOnly
+aws eks associate-access-policy --profile company-sso --region us-east-1 \
+  --cluster-name example-eks --principal-arn "$role" \
+  --policy-arn arn:aws:eks::aws:cluster-access-policy/AmazonEKSViewPolicy \
+  --access-scope type=namespace,namespaces=default
+```
+
+### 4.2 文件二：`~/.config/pi-safe/sandbox-kubeconfig`
+
+在普通终端生成**全新专用文件**。每条命令都明确指定文件，不改 `~/.kube/config`。`AWS_PROFILE-` 最后的减号表示移除该变量，避免 `aws eks get-token` 继续引用只有宿主机才能读取的 Profile，让它改用共享的受限凭证。
+
+```sh
+(
+  set -e
+  umask 077
+  file="$HOME/.config/pi-safe/sandbox-kubeconfig"
+  if [ -e "$file" ] || [ -L "$file" ]; then echo 'File exists; review it first.'; exit 1; fi
+  aws eks update-kubeconfig --profile ai-agent-readonly --region us-east-1 \
+    --name example-eks --alias agent --user-alias agent --kubeconfig "$file"
+  kubectl --kubeconfig "$file" config set-credentials agent --exec-env=AWS_PROFILE-
+  kubectl --kubeconfig "$file" config set-context agent --namespace=default
+  kubectl --kubeconfig "$file" config current-context
+)
+```
+
+预期输出 `agent`。在新文件中只把 `command: aws` 改成 `command -v aws` 返回的可信绝对路径。保留生成的地址、证书和参数。**以下只展示结构，不要复制占位证书**，不要加入静态 Token 或额外的角色切换参数。
+
+```yaml
+apiVersion: v1
+kind: Config
+clusters:
+  - name: arn:aws:eks:us-east-1:123456789012:cluster/example-eks
+    cluster:
+      server: https://example.invalid
+      certificate-authority-data: REPLACE_WITH_GENERATED_CA
+contexts:
+  - name: agent
+    context:
+      cluster: arn:aws:eks:us-east-1:123456789012:cluster/example-eks
+      user: agent
+      namespace: default
+current-context: agent
+users:
+  - name: agent
+    user:
+      exec:
+        apiVersion: client.authentication.k8s.io/v1beta1
+        command: /opt/homebrew/bin/aws
+        args: [--region, us-east-1, eks, get-token, --cluster-name, example-eks, --output, json]
+```
+
+## 5. 文件三：`~/.config/pi-safe/config.json`
+
+仅本地开发：保留默认配置。只用 AWS：把下面的 `kubernetes.enabled` 改为 `false`。AWS + EKS：两项都启用。在仓库目录运行 `cp -i config/config.aws-eks.example.json ~/.config/pi-safe/config.json` 可以复制[完整示例](config/config.aws-eks.example.json)。已有自定义配置请手动合并。替换占位值后重启 Pi，不要在这里写密钥、密码或 Token。
 
 ```json
 {
   "preflight": "enforce",
-  "pi": {"model": null, "clipboard_osc52": false}
+  "pi": {
+    "model": null,
+    "clipboard_osc52": false
+  },
+  "sandbox": {
+    "network_access": true,
+    "deny_read": ["~/.netrc", "~/.config/gh", "~/.docker/config.json"],
+    "extra_read_only": ["~/Library/LaunchAgents"],
+    "extra_writable": []
+  },
+  "aws": {
+    "enabled": true,
+    "sso_profile": "company-sso",
+    "agent_profile": "ai-agent-readonly",
+    "account_id": "123456789012",
+    "role_name": "AI-Agent-ReadOnly",
+    "region": "us-east-1",
+    "session_hours": 4,
+    "refresh_minutes": 8
+  },
+  "kubernetes": {
+    "enabled": true,
+    "context": "agent",
+    "namespace": "default"
+  }
 }
 ```
 
-| 模式 | `pi-safe` 或覆盖安装后的 `pi` |
+| 字段 | 填写说明 |
 | --- | --- |
-| `off`（默认） | 不自动检查，可随时运行 `!pi-check` |
-| `warn` | 在沙箱内检查，结果异常时警告并继续启动 |
-| `enforce` | 在同一沙箱内先检查；结果不符或 `UNKNOWN` 时退出，不启动 Pi |
+| `pi.model`、`clipboard_osc52` | `null` 沿用原模型；OSC 52 允许 Pi 请求终端写剪贴板。 |
+| `network_access` | 是否允许联网访问模型和云 API。 |
+| `deny_read`、`extra_read_only`、`extra_writable` | 额外禁读、只读、可写路径，用绝对路径或 `~/`。谨慎放开写入。示例可能影响 GitHub CLI、Docker。 |
+| `sso_profile`、`agent_profile` | 第 3 步的来源、目标 Profile 名，不含 `profile ` 前缀。 |
+| `account_id`、`role_name`、`region` | 目标账号的 12 位字符串、角色名（不是 ARN）、业务资源区域。 |
+| `session_hours`、`refresh_minutes` | 本地刷新窗口（小时）、最长检查间隔（分钟）。不同于 STS 单次有效期 `duration_seconds`。 |
+| `context`、`namespace` | 预期的当前上下文和检查范围，不授予权限。 |
 
-开启检查后，每次启动（包括 `--continue`、`--version`）都向标准错误输出报告，不调用模型。配置无效或沙箱无法启动时，任何模式都不会回退到原生 Pi。`pi-native` 不受此限制。
+## 6. 日常使用与验证
 
-- **本地**：列出 `~/.aws`、`~/.kube`、`~/.ssh` 应被拒绝。目录不存在属于 `UNKNOWN`，不是隔离成功。
-- **AWS**：启用后用 STS 核对账号和角色。身份不符、过期或无法验证时不再查询 Kubernetes。**不检查 AWS 删除权限**。
-- **Kubernetes**：启用后核对当前 Context，在配置的 namespace 内并发执行只读的 `kubectl auth can-i`。预期允许获取 Pod 和日志；拒绝删除 Pod、Deployment、Service，修改或更新 Deployment，获取或列出 Secrets，以及 Pod exec。任何一项不符都算失败。不会实际删除资源。
-- **跳过条件**：未启用的集成不检查。启用了 AWS 但专用 `credentials` 文件不存在时，跳过云检查，允许本地检查通过后启动。若文件存在但身份无法验证，`enforce` 会阻止启动。
+1. 普通终端 A：`pi-aws-login`，保持运行。先校验账号与角色，再发布临时凭证。AWS CLI 可能复用缓存。Ctrl+C 停止并尝试清理文件。
+2. 终端 B：进入项目目录，执行 `pi-check` 查看结果，再运行 `pi-safe`（覆盖安装后可用 `pi`）。
+3. 如果之后才登录或权限发生变化，在 Pi 内执行 `!pi-check`。EKS 用户可再执行 `!kubectl auth can-i delete pods -n default`，预期 `no`（退出码 1），不会删除资源。
 
-**这是启动时的快照，不持续拦截命令。** 先登录再启动才能做完整检查：终端 A 执行 `pi-aws-login`，终端 B 在项目目录执行 `pi-safe`。若先启动后登录，或凭证、权限后续变化，请在 Pi 内执行 `!pi-check`。手动检查只报告，不关闭已运行的 Pi。真正禁止删除依赖 IAM、EKS 与 RBAC。
+| `preflight` | 启动行为 |
+| --- | --- |
+| `off`（默认，未配置也视为此值） | 不自动检查，仍可手动检查。 |
+| `warn` | 结果异常时警告，继续启动。 |
+| `enforce` | 任何已执行的检查不符合预期或结果为 `UNKNOWN` 时拒绝启动。 |
 
-## 更新与卸载
+启用后，每次启动（包括 `--version` 和 `--continue`）都在同一个沙箱内检查。预期禁止列出 `~/.aws`、`~/.kube`、`~/.ssh`，目录不存在可能返回 `UNKNOWN`。未启用的集成直接跳过。**启动时专用凭证文件不存在，哪怕是 `enforce`，也会跳过云检查。** 文件存在但身份无法验证则判定失败。
 
-先停止所有相关会话。在可信仓库目录运行 `git pull --ff-only && ./install.sh` 更新程序和工具路径。运行 `./uninstall.sh` 删除命令、脚本及共享临时凭证，保留个人配置、kubeconfig 和安装标记。不要把实际运行目录提交到 Git。
+STS 只验证身份，**不检查 AWS 删除权限**。EKS 预期当前 Context 匹配，允许读取 Pod 和日志；拒绝删除 Pod、Deployment、Service，修改或更新 Deployment，读取或列出 Secrets，以及 Pod exec。检查只是当前快照，不持续拦截。手动检查不会关闭已有会话。
 
-测试：`/usr/bin/python3 -m unittest discover -s tests -v`。需要 macOS、Pi 和 Codex，不需要 AWS 登录。
+## 更新、卸载与排错
+
+先停止所有相关会话。在可信仓库运行 `git pull --ff-only && ./install.sh` 更新程序和路径，已有配置与覆盖模式会保留。`./uninstall.sh` 删除工具命令、脚本及共享临时凭证，保留个人配置、kubeconfig 和云端授权。恢复原生 `pi`：卸载后不带 `--override` 重新安装，打开新终端。
+
+- 找不到命令：检查 PATH、`tools.json` 和 `type -a pi`。手工安装的旧版本要先[迁移](docs/troubleshooting.md)。
+- `Clipboard unavailable`：试用 `pi-safe --tui-mode regular` 或启用 OSC 52 并允许终端写剪贴板。建议 iTerm2 读取权限保持 Ask Each Time。
+- 身份异常：停止并核对第 3 步。集群访问失败：检查 [EKS 授权](docs/eks-setup.md)、网络、Context 和 `exec.env`。不要在 Pi 内登录管理员账号。
+- 本地测试：安装 Pi 和 Codex 后运行 `/usr/bin/python3 -m unittest discover -s tests -v`，无需 AWS 登录。
+
+## 安全边界
+
+仅使用可信项目和程序。工作区写入受限，但**其他项目可能仍可读取**。联网、共享的 Pi 登录、会话、扩展和外部服务可能暴露数据。沙箱内程序能复制已发布的受限角色凭证。休眠或强制终止可能延迟清理，删除文件也不会撤销已签发的凭证。最终权限由 IAM、EKS 和 RBAC 控制。[详细说明](docs/security.md) · [MIT](LICENSE)
