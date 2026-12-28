@@ -94,6 +94,27 @@ class SandboxTests(unittest.TestCase):
         for code, text, expected in [(0, 'yes', 'ALLOW'), (1, 'no', 'DENY'), (1, '', 'UNKNOWN'), (2, 'no', 'UNKNOWN')]:
             self.assertEqual(check.decision(code, text), expected)
 
+    def test_override_roundtrip(self):
+        self.root.rmdir()
+        rc = self.home / '.zshrc'
+        rc.write_text('# keep me\n')
+        env = dict(os.environ, HOME=str(self.home), ZDOTDIR=str(self.home))
+        args = [REPO / 'install.sh', '--override']
+        def shell(command):
+            return subprocess.check_output(['/bin/zsh', '-fc', 'source ~/.zshrc; ' + command],
+                                           env=env, text=True).strip()
+        original = shell('whence -p pi')
+        subprocess.run(args, env=env, check=True, capture_output=True)
+        self.assertEqual(shell('whence -p pi'), str(self.root / 'bin/pi'))
+        self.assertEqual(Path(shell('whence -p pi-native')).resolve(), Path(original).resolve())
+        env['PATH'] = shell('print -r -- $PATH')
+        subprocess.run(args, env=env, check=True, capture_output=True)
+        self.assertEqual(json.loads((self.root / 'tools.json').read_text())['pi'], original)
+        self.assertEqual(rc.read_text().count('pi-safe/bin'), 1)
+        subprocess.run([REPO / 'uninstall.sh'], env=env, check=True, capture_output=True)
+        self.assertEqual(rc.read_text(), '# keep me\n')
+        self.assertEqual(shell('whence -p pi'), original)
+
     def test_install_roundtrip(self):
         env = dict(os.environ, HOME=str(self.home))
         def run(name):

@@ -25,6 +25,12 @@ pi-check
 - `pi-check`：从项目终端执行；在 Pi 中用 `!pi-check`。`UNKNOWN` 表示未能验证，不代表拒绝。
 - `pi-aws-login`：可选，在另一个普通终端运行。默认维护 4 小时，每隔最多 8 分钟检查一次，Ctrl+C 提前结束。
 
+## 让 pi 默认进入沙箱（可选，仅 zsh）
+
+安装时改用 `./install.sh --override`。打开新的 zsh 终端，运行 `type -a pi`，第一项应为 `~/.config/pi-safe/bin/pi`。此后 `pi --continue` 默认进入沙箱；`pi-native` 则运行**不受沙箱保护**的原版 Pi。
+
+安装器只向普通文件 `~/.zshrc` 追加一行带标记的 PATH 配置，不替换原程序。请先移除同名 alias 或函数。更新时保留此模式；如需恢复，停止会话，运行 `./uninstall.sh && ./install.sh` 并重新打开终端。未继承这个 PATH 或直接使用绝对路径的 IDE、Orca 等仍需显式指定 `pi-safe`。
+
 ## 配置
 
 编辑 `~/.config/pi-safe/config.json`，修改后重启 Pi。安装器不会覆盖已有配置。`model` 为 `null` 时沿用 Pi 默认模型。需要 iTerm2 代理复制时设置 `clipboard_osc52: true`。额外路径使用绝对路径或 `~/`。默认禁止访问 `~/.aws`、`~/.kube` 和 `~/.ssh`。

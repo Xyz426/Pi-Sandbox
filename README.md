@@ -27,6 +27,12 @@ Persist the PATH export in your shell profile if needed. **Change to the project
 | `pi-check` | Project terminal or `!pi-check` in Pi | Probe directory listing and optional cloud permissions |
 | `pi-aws-login` | Separate host terminal | Optional foreground SSO refresh; Ctrl+C stops it |
 
+## Make `pi` the default sandbox (optional, zsh)
+
+Run `./install.sh --override` instead of `./install.sh`, then open a new zsh and check `type -a pi`. The first match should be `~/.config/pi-safe/bin/pi`. `pi --continue` now runs sandboxed; `pi-native` explicitly runs the original Pi **without** the sandbox.
+
+This appends one tagged PATH line to a regular `~/.zshrc` and leaves native Pi untouched. Remove conflicting aliases/functions first. Updates preserve override mode. To revert, stop sessions, run `./uninstall.sh && ./install.sh` and open a new shell. Apps that don't inherit this PATH or use absolute paths must call `pi-safe` explicitly.
+
 ## Configuration
 
 Edit `~/.config/pi-safe/config.json`, not the [template](config/config.example.json). Restart Pi after changes. `model: null` uses Pi's default. OSC 52 is opt-in. Additional filesystem paths must be absolute or start with `~/`. Keep writable exceptions minimal. The built-in deny rules cover `~/.aws`, `~/.kube` and `~/.ssh`.

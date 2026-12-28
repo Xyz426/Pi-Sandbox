@@ -56,6 +56,8 @@ def profile(cfg):
 def environment(cfg, root):
     aws = cfg['aws']
     env = {k: os.environ[k] for k in ('HOME', 'PATH', 'TERM') if k in os.environ}
+    # Child tools already run inside the sandbox; avoid nesting the launcher.
+    env['PATH'] = os.pathsep.join(p for p in os.get_exec_path() if p != str(root / 'bin'))
     env.update(AWS_CONFIG_FILE=os.devnull, AWS_EC2_METADATA_DISABLED='true',
                AWS_SHARED_CREDENTIALS_FILE=os.devnull, KUBECONFIG=os.devnull,
                PI_SAFE_ACTIVE='1')
