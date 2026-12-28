@@ -5,33 +5,66 @@ import os
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import ROOT, load
+from common import ROOT, accounts, atomic_write, load
+
+
+def matches_role(aws, arn):
+    prefix = f"arn:aws:sts::{aws['account_id']}:assumed-role/{aws['role_name']}/"
+    return isinstance(arn, str) and arn.startswith(prefix) and len(arn) > len(prefix)
 
 
 def verify(aws, identity):
-    prefix = f"arn:aws:sts::{aws['account_id']}:assumed-role/{aws['role_name']}/"
-    if identity['Account'] != aws['account_id'] or not identity['Arn'].startswith(prefix):
+    if identity['Account'] != aws['account_id'] or not matches_role(aws, identity['Arn']):
         raise ValueError('Unexpected AWS identity')
 
 
-def publish(dest, creds):
-    out = tempfile.NamedTemporaryFile(dir=dest.parent, mode='w', delete=False)
-    path = Path(out.name)
-    try:
-        with out:
-            out.write('[default]\n')
-            for key, field in [('access_key_id', 'AccessKeyId'), ('secret_access_key', 'SecretAccessKey'),
-                               ('session_token', 'SessionToken')]:
-                out.write(f'aws_{key} = {creds[field]}\n')
-        os.replace(path, dest)
-    finally:
-        path.unlink(missing_ok=True)
+def publish(dest, sections):
+    lines = []
+    for name, creds in sections.items():
+        lines.append(f'[{name}]')
+        for key, field in [('access_key_id', 'AccessKeyId'), ('secret_access_key', 'SecretAccessKey'),
+                           ('session_token', 'SessionToken')]:
+            lines.append(f'aws_{key} = {creds[field]}')
+    atomic_write(dest, '\n'.join(lines) + '\n')
+
+
+def login(cli, accts, env):
+    # Profiles sharing one sso-session need a single browser login.
+    done = set()
+    for account in accts:
+        found = subprocess.run([cli, 'configure', 'get', 'sso_session', '--profile', account['sso_profile']],
+                               env=env, capture_output=True, text=True)
+        session = found.stdout.strip() if found.returncode == 0 else ''
+        target = ('--sso-session', session) if session else ('--profile', account['sso_profile'])
+        if target not in done:
+            done.add(target)
+            subprocess.run([cli, 'sso', 'login', *target], env=env, check=True)
+
+
+def renew(cli, accts, env):
+    sections, expiries = {}, []
+    for account in accts:
+        try:
+            creds = fetch(cli, account, env)
+            expiry = datetime.fromisoformat(creds['Expiration'].replace('Z', '+00:00'))
+            if not expiry.tzinfo or expiry.timestamp() - time.time() <= 300:
+                raise ValueError('Credentials expire too soon')
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
+            # AWS CLI errors name the cause (expired cache, unknown profile, AccessDenied) and carry no secrets.
+            detail = (getattr(error, 'stderr', None) or str(error)).strip().splitlines()
+            print(f"Skipped {account['name']}: {detail[-1] if detail else type(error).__name__}")
+            continue
+        sections[account['name']] = creds
+        expiries.append(expiry.timestamp())
+        print(f"Verified {account['name']}: {account['role_name']}; credentials expire {expiry}.")
+    if not sections:
+        raise ValueError('No account verified')
+    return sections, min(expiries)
 
 
 def fetch(cli, aws, env):
@@ -64,18 +97,16 @@ def run(root, aws, cli):
         # Only the lock owner may remove shared credentials.
         try:
             dest.unlink(missing_ok=True)
-            subprocess.run([cli, 'sso', 'login', '--profile', aws['sso_profile']], env=env, check=True)
+            accts = accounts(aws)
+            login(cli, accts, env)
             end = time.time() + duration
             while time.time() < end:
-                creds = fetch(cli, aws, env)
-                expiry = datetime.fromisoformat(creds['Expiration'].replace('Z', '+00:00'))
-                if not expiry.tzinfo or expiry.timestamp() - time.time() <= 300:
-                    raise ValueError('Credentials expire too soon')
+                sections, expiry = renew(cli, accts, env)
                 if time.time() >= end:
                     break
-                publish(dest, creds)
-                print(f"Verified {aws['role_name']}; credentials expire {expiry}. Ctrl+C to stop.")
-                wake = min(end, expiry.timestamp() - 300, time.time() + interval)
+                publish(dest, sections)
+                print('Credentials published. Ctrl+C to stop.')
+                wake = min(end, expiry - 300, time.time() + interval)
                 time.sleep(max(0, wake - time.time()))
         finally:
             dest.unlink(missing_ok=True)
@@ -86,7 +117,8 @@ def stop(*_):
 
 
 if __name__ == '__main__':
-    cfg, tools = load()
+    # Credentials do not depend on the kubeconfig; pi-kubeconfig may run before or after.
+    cfg, tools = load(kubeconfig=False)
     if not cfg['aws']['enabled'] or os.getenv('PI_SAFE_ACTIVE'):
         sys.exit('Enable AWS and run pi-aws-login outside Pi.')
     for sig in (signal.SIGHUP, signal.SIGTERM):

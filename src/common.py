@@ -1,26 +1,74 @@
 import json
 import os
+import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 PRIVATE = ('.aws', '.kube', '.ssh')
 PROTECTED = (*PRIVATE, '.config/pi-safe', '.local/bin', '.pi')
+ACCOUNT_KEYS = ('region', 'account_id', 'role_name', 'agent_profile', 'sso_profile')
+NAME = re.compile(r'[A-Za-z0-9_-]+')
 
 
-def load():
+def multi(aws):
+    return 'accounts' in aws
+
+
+def accounts(aws):
+    # The single-account form is one account published as the [default] profile.
+    if multi(aws):
+        return aws['accounts']
+    return [dict({k: aws.get(k) for k in ACCOUNT_KEYS}, name='default')]
+
+
+def clusters(kube):
+    if 'clusters' in kube:
+        return kube['clusters']
+    return [{'context': kube.get('context'), 'namespace': kube.get('namespace'), 'account': 'default'}]
+
+
+def load(kubeconfig=True):
     cfg = json.loads((ROOT / 'config.json').read_text())
     tools = json.loads((ROOT / 'tools.json').read_text())
     aws, kube = cfg['aws'], cfg['kubernetes']
+    names = []
     if aws['enabled']:
-        required = ('region', 'account_id', 'role_name', 'agent_profile', 'sso_profile')
-        if not tools['aws'] or not all(aws[k] for k in required):
+        accts = accounts(aws)
+        names = [a.get('name') for a in accts]
+        if not tools['aws'] or not accts or not all(a.get(k) for a in accts for k in ACCOUNT_KEYS):
             sys.exit('Configure AWS and rerun install.sh if AWS CLI is missing.')
-    if kube['enabled'] and not (aws['enabled'] and tools['kubectl'] and kube['context']
-                                and kube['namespace'] and (ROOT / 'sandbox-kubeconfig').is_file()):
-        sys.exit('EKS requires AWS, kubectl, context, namespace and sandbox-kubeconfig.')
+        if (len(set(names)) != len(names) or not all(isinstance(n, str) and NAME.fullmatch(n) for n in names)
+                or (multi(aws) and 'default' in names)):
+            sys.exit('AWS account names must be unique, use A-Z a-z 0-9 _ - and not be "default".')
+    if kube['enabled']:
+        items = clusters(kube)
+        contexts = [c.get('context') for c in items]
+        if not (aws['enabled'] and tools['kubectl'] and items and all(contexts)
+                and len(set(contexts)) == len(contexts)
+                and all(c.get('namespace') and c.get('account') in names for c in items)
+                and (not kubeconfig or (ROOT / 'sandbox-kubeconfig').is_file())):
+            sys.exit('EKS requires AWS, kubectl, a context, namespace and account per cluster, '
+                     'and sandbox-kubeconfig.')
     return cfg, tools
+
+
+def atomic_write(dest, text):
+    out = tempfile.NamedTemporaryFile(dir=dest.parent, mode='w', delete=False)
+    path = Path(out.name)
+    try:
+        with out:
+            out.write(text)
+        os.replace(path, dest)
+    finally:
+        path.unlink(missing_ok=True)
+
+
+def aws_config(aws):
+    # Regions live in the config file; a global AWS_REGION would override every profile.
+    return ''.join(f"[profile {a['name']}]\nregion = {a['region']}\n" for a in accounts(aws))
 
 
 def workspace(cwd, home):
@@ -62,8 +110,11 @@ def environment(cfg, root):
                AWS_SHARED_CREDENTIALS_FILE=os.devnull, KUBECONFIG=os.devnull,
                PI_SAFE_ACTIVE='1')
     if aws['enabled']:
-        env.update(AWS_REGION=aws['region'], AWS_DEFAULT_REGION=aws['region'],
-                   AWS_SHARED_CREDENTIALS_FILE=str(root / 'credentials'))
+        env['AWS_SHARED_CREDENTIALS_FILE'] = str(root / 'credentials')
+        if multi(aws):
+            env['AWS_CONFIG_FILE'] = str(root / 'aws-config')
+        else:
+            env.update(AWS_REGION=aws['region'], AWS_DEFAULT_REGION=aws['region'])
     if cfg['kubernetes']['enabled']:
         env['KUBECONFIG'] = str(root / 'sandbox-kubeconfig')
     if cfg['pi']['clipboard_osc52']:
@@ -77,4 +128,6 @@ def sandbox(cfg, tools, command):
         args = [tools['codex'], 'sandbox', '-c', profile(cfg), '-P', 'safe', '--']
     except ValueError as error:
         sys.exit(str(error))
+    if cfg['aws']['enabled'] and multi(cfg['aws']):
+        atomic_write(ROOT / 'aws-config', aws_config(cfg['aws']))
     sys.exit(subprocess.call(args + command, env=environment(cfg, ROOT)))

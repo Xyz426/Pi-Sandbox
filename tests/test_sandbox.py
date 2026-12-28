@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -55,9 +56,15 @@ class SandboxTests(unittest.TestCase):
 
     def test_private_file(self):
         dest = self.root / 'credentials'
-        refresh.publish(dest, {'AccessKeyId': 'demo', 'SecretAccessKey': 'test', 'SessionToken': 'temp'})
+        creds = {'AccessKeyId': 'demo', 'SecretAccessKey': 'test', 'SessionToken': 'temp'}
+        refresh.publish(dest, {'default': creds})
         self.assertEqual(dest.stat().st_mode & 0o777, 0o600)
-        self.assertIn('aws_session_token = temp', dest.read_text())
+        self.assertTrue(dest.read_text().startswith('[default]\naws_access_key_id = demo\n'))
+        refresh.publish(dest, {'dev': creds, 'prod': dict(creds, SessionToken='other')})
+        text = dest.read_text()
+        self.assertIn('[dev]\n', text)
+        self.assertIn('[prod]\naws_access_key_id = demo\naws_secret_access_key = test\naws_session_token = other', text)
+        self.assertNotIn('[default]', text)
 
     def test_failed_login_cleans_stale_file(self):
         path = self.root / 'credentials'
@@ -93,6 +100,118 @@ class SandboxTests(unittest.TestCase):
     def test_authorization(self):
         for code, text, expected in [(0, 'yes', 'ALLOW'), (1, 'no', 'DENY'), (1, '', 'UNKNOWN'), (2, 'no', 'UNKNOWN')]:
             self.assertEqual(check.decision(code, text), expected)
+
+    def multi(self):
+        account = dict(sso_profile='source', agent_profile='agent', account_id='123456789012',
+                       role_name='Viewer', region='us-east-1')
+        return dict(self.config['aws'], enabled=True, accounts=[
+            dict(account, name='dev'), dict(account, name='prod', agent_profile='agent-prod',
+                                             account_id='210987654321', region='ap-southeast-1')])
+
+    def test_multi_environment(self):
+        self.config['aws'] = self.multi()
+        env = common.environment(self.config, self.root)
+        self.assertEqual(env['AWS_CONFIG_FILE'], str(self.root / 'aws-config'))
+        self.assertEqual(env['AWS_SHARED_CREDENTIALS_FILE'], str(self.root / 'credentials'))
+        self.assertNotIn('AWS_REGION', env)
+        self.assertNotIn('AWS_DEFAULT_REGION', env)
+        self.assertEqual(common.aws_config(self.config['aws']),
+                         '[profile dev]\nregion = us-east-1\n[profile prod]\nregion = ap-southeast-1\n')
+        self.config['aws'] = self.aws
+        legacy = common.environment(self.config, self.root)
+        self.assertEqual((legacy['AWS_CONFIG_FILE'], legacy['AWS_REGION']), ('/dev/null', 'us-east-1'))
+
+    def load(self, cfg, kubeconfig=True):
+        (self.root / 'config.json').write_text(json.dumps(cfg))
+        (self.root / 'tools.json').write_text(json.dumps({'aws': '/bin/aws', 'kubectl': '/bin/kubectl'}))
+        with patch.object(common, 'ROOT', self.root):
+            return common.load(kubeconfig)
+
+    def test_multi_validation(self):
+        cfg = dict(self.config, aws=self.multi(), kubernetes={'enabled': True, 'clusters': [
+            {'context': 'Dev-EKS', 'account': 'dev', 'namespace': 'apps'}]})
+        self.assertEqual(self.load(cfg, kubeconfig=False)[0], cfg)
+        with self.assertRaises(SystemExit):
+            self.load(cfg)  # sandbox-kubeconfig missing
+        for broken in [lambda c: c['aws']['accounts'][1].update(name='dev'),
+                       lambda c: c['aws']['accounts'][1].update(name='default'),
+                       lambda c: c['aws']['accounts'][1].update(name='bad name'),
+                       lambda c: c['aws']['accounts'][1].pop('role_name'),
+                       lambda c: c['kubernetes']['clusters'][0].update(account='missing'),
+                       lambda c: c['kubernetes']['clusters'].append(dict(c['kubernetes']['clusters'][0]))]:
+            bad = json.loads(json.dumps(cfg))
+            broken(bad)
+            with self.assertRaises(SystemExit):
+                self.load(bad, kubeconfig=False)
+
+    def test_multi_refresh_skips_failed_account(self):
+        aws = self.multi()
+        good = dict(AccessKeyId='key', SecretAccessKey='secret', SessionToken='token', Expiration='2099-01-01T00:00:00Z')
+        def fetch(cli, account, env):
+            if account['name'] == 'prod':
+                raise subprocess.CalledProcessError(255, 'aws', stderr='\nAn error occurred (InvalidClientTokenId)\n')
+            return good
+        dest = self.root / 'credentials'
+        def wait(seconds):
+            self.assertIn('[dev]', dest.read_text())
+            self.assertNotIn('[prod]', dest.read_text())
+            raise KeyboardInterrupt
+        with patch('refresh.subprocess.run'), patch('refresh.fetch', side_effect=fetch), \
+                patch('refresh.time.sleep', side_effect=wait), patch('sys.stdout', new_callable=io.StringIO) as out:
+            with self.assertRaises(KeyboardInterrupt):
+                refresh.run(self.root, aws, '/fake/aws')
+        self.assertIn('Skipped prod: An error occurred (InvalidClientTokenId)', out.getvalue())
+        self.assertFalse(dest.exists())
+        with patch('refresh.subprocess.run'), patch('refresh.fetch', side_effect=subprocess.CalledProcessError(1, 'aws')), \
+                patch('sys.stdout'):
+            with self.assertRaises(ValueError):
+                refresh.run(self.root, aws, '/fake/aws')
+
+    def test_login_once_per_sso_session(self):
+        calls = []
+        def run(args, **kwargs):
+            calls.append(args)
+            if args[1] == 'configure':
+                return subprocess.CompletedProcess(args, 0, 'Company\n', '')
+            return subprocess.CompletedProcess(args, 0)
+        with patch('refresh.subprocess.run', side_effect=run):
+            refresh.login('/aws', common.accounts(self.multi()), {})
+        self.assertEqual([c for c in calls if c[1] == 'sso'], [['/aws', 'sso', 'login', '--sso-session', 'Company']])
+
+    def test_kubeconfig_rewrites_identity(self):
+        import contexts as kubeconfig
+        args = ['--region', 'us-east-1', 'eks', 'get-token', '--cluster-name', 'demo', '--output', 'json',
+                '--profile', 'Admin']
+        self.assertEqual(kubeconfig.token_args(args), args[:-2])
+        self.assertEqual(kubeconfig.token_args(['eks', 'get-token', '--profile=Admin']), ['eks', 'get-token'])
+        for bad in [['eks', 'get-token', '--role-arn', 'arn'], ['sts', 'get-caller-identity']]:
+            with self.assertRaises(ValueError):
+                kubeconfig.token_args(bad)
+        host = {'clusters': [{'name': 'arn', 'cluster': {'server': 'https://x', 'certificate-authority-data': 'CA',
+                                                          'extensions': []}}],
+                'users': [{'name': 'arn', 'user': {'exec': {
+                    'apiVersion': 'client.authentication.k8s.io/v1beta1', 'command': 'aws', 'args': args,
+                    'env': [{'name': 'AWS_PROFILE', 'value': 'Admin'}]}}}]}
+        done = subprocess.CompletedProcess([], 0, json.dumps(host), '')
+        with patch('contexts.subprocess.run', return_value=done):
+            c, u, x = kubeconfig.entry('/bin/kubectl', '/opt/aws', {'context': 'Dev-EKS', 'account': 'dev',
+                                                                    'namespace': 'apps'})
+        self.assertEqual(c, {'name': 'Dev-EKS', 'cluster': {'server': 'https://x', 'certificate-authority-data': 'CA'}})
+        exec_ = u['user']['exec']
+        self.assertEqual((exec_['command'], exec_['env']), ('/opt/aws', [{'name': 'AWS_PROFILE', 'value': 'dev'}]))
+        self.assertNotIn('Admin', json.dumps(u))
+        self.assertEqual(x['context'], {'cluster': 'Dev-EKS', 'user': 'Dev-EKS', 'namespace': 'apps'})
+
+    def test_kubeconfig_current_context_only_for_single_account(self):
+        import contexts
+        entry = ({'name': 'agent', 'cluster': {}}, {'name': 'agent', 'user': {}},
+                 {'name': 'agent', 'context': {'cluster': 'agent', 'user': 'agent', 'namespace': 'default'}})
+        single = {'kubernetes': {'enabled': True, 'context': 'agent', 'namespace': 'default'}}
+        multi = {'kubernetes': {'enabled': True, 'clusters': [{'context': 'agent', 'account': 'dev', 'namespace': 'default'}]}}
+        tools = {'kubectl': '/bin/kubectl', 'aws': '/bin/aws'}
+        with patch('contexts.entry', return_value=entry), patch('sys.stdout'):
+            self.assertEqual(contexts.build(single, tools)[0]['current-context'], 'agent')
+            self.assertNotIn('current-context', contexts.build(multi, tools)[0])
 
     def test_override_roundtrip(self):
         self.root.rmdir()
