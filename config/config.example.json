@@ -2,6 +2,7 @@
   "preflight": "off",
   "pi": {"model": null, "clipboard_osc52": false},
   "sandbox": {
+    "inherit_codex_workspace": true,
     "network_access": true,
     "deny_read": [],
     "extra_read_only": [],

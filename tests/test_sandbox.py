@@ -36,6 +36,41 @@ class SandboxTests(unittest.TestCase):
         self.config['aws'] = self.aws
         self.assertEqual(common.environment(self.config, self.root)['AWS_SHARED_CREDENTIALS_FILE'], str(self.root / 'credentials'))
 
+    def test_workspace_inheritance(self):
+        s = self.config['sandbox']
+        s.pop('inherit_codex_workspace', None)
+        default = common.profile(self.config)
+        self.assertIn('extends=":workspace"', default)
+        s['inherit_codex_workspace'] = True
+        self.assertEqual(common.profile(self.config), default)
+        for invalid in (None, 0, 'false'):
+            s['inherit_codex_workspace'] = invalid
+            with self.assertRaisesRegex(ValueError, 'inherit_codex_workspace'):
+                common.profile(self.config)
+
+    def test_custom_workspace(self):
+        s = self.config['sandbox']
+        s.update(inherit_codex_workspace=False, network_access=False,
+                 extra_writable=['~/repos'], deny_read=['~/.netrc'])
+        result = common.profile(self.config)
+        self.assertNotIn('extends=', result)
+        for rule in ('":root"="read"', f'"{Path.cwd()}"="write"', '"~/repos"="write"',
+                     '"~/.aws"="deny"', '"~/.netrc"="deny"', '"~/.config/pi-safe"="read"',
+                     'network={enabled=false}'):
+            self.assertIn(rule, result)
+        s['extra_read_only'] = [str(Path.cwd().parent)]
+        with self.assertRaises(ValueError):
+            common.profile(self.config)
+
+    def test_custom_workspace_uses_authorized_parent(self):
+        parent = self.home / 'trees'
+        cwd = parent / 'topic'
+        self.config['sandbox'].update(inherit_codex_workspace=False, extra_writable=[str(parent)])
+        with patch.object(Path, 'cwd', return_value=cwd):
+            result = common.profile(self.config)
+        self.assertIn(f'"{parent}"="write"', result)
+        self.assertNotIn(f'"{cwd}"="write"', result)
+
     def test_workspace(self):
         common.workspace(self.home / 'project', self.home)
         for path in [self.home, self.root, self.home / '.ssh/sub', self.home / '.pi/agent']:

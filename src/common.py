@@ -79,6 +79,9 @@ def workspace(cwd, home):
 
 def profile(cfg):
     s = cfg['sandbox']
+    inherit = s.get('inherit_codex_workspace', True)
+    if not isinstance(inherit, bool):
+        raise ValueError('sandbox.inherit_codex_workspace must be true or false')
     agent = '~/.pi/agent'
     rules = {agent: 'write', '~/.config/pi-safe': 'read', '~/.local/bin': 'read'}
     for item in ('bin', 'extensions', 'git', 'install', 'skills', 'settings.json'):
@@ -87,6 +90,14 @@ def profile(cfg):
         rules[path] = 'deny'
     for path in s['extra_read_only']:
         rules.setdefault(path, 'read')
+    if not inherit:
+        cwd = Path.cwd().resolve()
+        for path, mode in rules.items():
+            if mode != 'write' and cwd.is_relative_to(Path(path).expanduser().resolve()):
+                raise ValueError(f'Protected workspace: {cwd}')
+        # An explicit worktree root can re-enable Codex's Git metadata guard.
+        if not any(cwd.is_relative_to(Path(p).expanduser().resolve()) for p in s['extra_writable']):
+            rules[str(cwd)] = 'write'
     for path in s['extra_writable']:
         target = Path(path).expanduser().resolve()
         for name, mode in rules.items():
@@ -98,7 +109,10 @@ def profile(cfg):
         raise ValueError('Use absolute paths or ~/ paths.')
     paths = ','.join(f'{json.dumps(k, ensure_ascii=False)}="{v}"' for k, v in rules.items())
     network = 'true' if s['network_access'] is True else 'false'
-    return 'permissions.safe={extends=":workspace",filesystem={%s},network={enabled=%s}}' % (paths, network)
+    base = 'extends=":workspace",' if inherit else ''
+    if not inherit:
+        paths = '":root"="read",":tmpdir"="write",":slash_tmp"="write",' + paths
+    return 'permissions.safe={%sfilesystem={%s},network={enabled=%s}}' % (base, paths, network)
 
 
 def environment(cfg, root):

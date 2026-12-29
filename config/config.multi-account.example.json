@@ -5,6 +5,7 @@
     "clipboard_osc52": false
   },
   "sandbox": {
+    "inherit_codex_workspace": true,
     "network_access": true,
     "deny_read": [
       "~/.docker/config.json",

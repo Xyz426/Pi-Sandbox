@@ -9,6 +9,7 @@ All settings live in `~/.config/pi-safe/config.json` (created by `./install.sh`,
 | `preflight` | `off` (default), `warn` or `enforce`; see [startup checks](#startup-checks). Top level, next to `pi`. |
 | `pi.model` | `null` keeps Pi's default model; a value is passed as `--model` unless you pass one. |
 | `pi.clipboard_osc52` | `true` lets Pi ask the terminal to write the clipboard. Use only in a trusted terminal. |
+| `sandbox.inherit_codex_workspace` | Inherit Codex `:workspace`. Default `true`. See [workspace inheritance](#workspace-inheritance). |
 | `sandbox.network_access` | Network for models and cloud APIs. Default `true`. |
 | `sandbox.deny_read` | Extra paths Pi must not read, e.g. `~/.docker/config.json`, `~/.config/gh`. May break those tools inside Pi. |
 | `sandbox.extra_read_only` | Extra paths outside the workspace that tools need to read (e.g. a Node install). |
@@ -53,13 +54,28 @@ With `preflight` set to `warn` or `enforce`, every start of `pi`/`pi-safe` (incl
 
 If `pi-aws-login` is not running at startup, cloud checks are skipped. Checks are a snapshot; a later login or policy change is only seen by the next start or `!pi-check`.
 
+## Workspace inheritance
+
+Keep `inherit_codex_workspace` enabled unless you need a custom profile. If Git cannot create `index.lock` in a linked worktree, merge these fields into `sandbox` and restart Pi:
+
+```json
+{
+  "inherit_codex_workspace": false,
+  "extra_writable": ["~/repos", "~/orca/workspaces"]
+}
+```
+
+Replace both paths with the **parent folders** of your main repositories and worktrees. Do not also list the individual worktree: Codex may protect its Git metadata again. Setting `false` alone does not guarantee Git writes.
+
+**Not a Git-only switch.** The custom profile allows broad reads, writes to the launch directory and temporary directories, and keeps Pi-Sandbox's explicit rules below. It does not inherit Codex's `:workspace` safeguards. All sessions can modify files in the listed folders, including other projects, Git hooks and configuration. Use only trusted, narrow folders.
+
 ## Built-in sandbox permissions
 
 These always apply; your path lists add to them.
 
 | Path | Access |
 | --- | --- |
-| Current workspace | Read/write (Codex `:workspace`) |
+| Current workspace | Read/write, subject to the selected profile |
 | `~/.aws`, `~/.kube`, `~/.ssh` | Denied |
 | `~/.config/pi-safe`, `~/.local/bin` | Read-only |
 | `~/.pi/agent` | Read/write (sessions, OAuth, locks), except `bin/`, `extensions/`, `git/`, `install/`, `skills/`, `settings.json` read-only |
