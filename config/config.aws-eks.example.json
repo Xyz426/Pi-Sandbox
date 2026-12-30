@@ -8,16 +8,23 @@
     "inherit_codex_workspace": true,
     "network_access": true,
     "deny_read": [
-      "~/.docker/config.json",
-      "~/.config/gh",
-      "~/.config/gcloud",
-      "~/.azure",
+      "~/.aws",
+      "~/.kube",
+      "~/.ssh",
       "~/.netrc",
       "~/.zsh_history",
       "~/.bash_history",
       "~/.codex/auth.json"
     ],
-    "extra_read_only": [],
+    "extra_read_only": [
+      "~/.local/bin",
+      "~/.pi/agent/bin",
+      "~/.pi/agent/extensions",
+      "~/.pi/agent/git",
+      "~/.pi/agent/install",
+      "~/.pi/agent/skills",
+      "~/.pi/agent/settings.json"
+    ],
     "extra_writable": []
   },
   "aws": {

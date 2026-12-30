@@ -1,6 +1,6 @@
 # Configuration reference / 配置参考
 
-All settings live in `~/.config/pi-safe/config.json` (created by `./install.sh`, never overwritten). Restart Pi after editing. Never put secrets in it. Examples: [local only](../config/config.example.json) · [AWS + EKS](../config/config.multi-account.example.json).
+All settings live in `~/.config/pi-safe/config.json` (created by `./install.sh`). Restart Pi after editing. Never put secrets in it. Examples: [local only](../config/config.example.json) · [AWS + EKS](../config/config.multi-account.example.json).
 
 ## Fields
 
@@ -11,8 +11,8 @@ All settings live in `~/.config/pi-safe/config.json` (created by `./install.sh`,
 | `pi.clipboard_osc52` | `true` lets Pi ask the terminal to write the clipboard. Use only in a trusted terminal. |
 | `sandbox.inherit_codex_workspace` | Inherit Codex `:workspace`. Default `true`. See [workspace inheritance](#workspace-inheritance). |
 | `sandbox.network_access` | Network for models and cloud APIs. Default `true`. |
-| `sandbox.deny_read` | Extra paths Pi must not read, e.g. `~/.docker/config.json`, `~/.config/gh`. May break those tools inside Pi. |
-| `sandbox.extra_read_only` | Extra paths outside the workspace that tools need to read (e.g. a Node install). |
+| `sandbox.deny_read` | Files and directories to block. An empty list disables these rules and their checks. |
+| `sandbox.extra_read_only` | Paths to protect against writes, including files inside writable directories. |
 | `sandbox.extra_writable` | Extra writable paths. Keep narrow; cannot overlap a denied or read-only built-in. |
 | `aws.enabled` | Turn AWS on. |
 | `aws.session_hours`, `aws.refresh_minutes` | How long `pi-aws-login` keeps refreshing before it exits and removes the credentials, and the longest wait between refreshes. Not the STS lifetime (`duration_seconds` in `~/.aws/config`). |
@@ -43,7 +43,7 @@ Cluster entry:
 
 With `preflight` set to `warn` or `enforce`, every start of `pi`/`pi-safe` (including `--continue` and `--version`) first runs these checks inside the sandbox. `pi-check` runs the same checks on demand.
 
-1. Listing `~/.aws`, `~/.kube`, `~/.ssh` must be denied. A missing directory reports `UNKNOWN`.
+1. Each `deny_read` entry is probed by opening the directory or file without reading its contents. Missing paths are `SKIPPED`, not proof of denial. `ALLOW` or `UNKNOWN` fails the check.
 2. For each account published by `pi-aws-login`: STS must return that account and role. This checks identity, **not** AWS permissions.
 3. For each cluster of a verified account, using one token per cluster: `kubectl auth whoami` must return that account's role; deleting Pods, Deployments and Services and patching or updating Deployments must be denied. Reads, including Secrets, are not probed; restrict them with RBAC.
 
@@ -69,16 +69,17 @@ Replace both paths with the **parent folders** of your main repositories and wor
 
 **Not a Git-only switch.** The custom profile allows broad reads, writes to the launch directory and temporary directories, and keeps Pi-Sandbox's explicit rules below. It does not inherit Codex's `:workspace` safeguards. All sessions can modify files in the listed folders, including other projects, Git hooks and configuration. Use only trusted, narrow folders.
 
-## Built-in sandbox permissions
+## Sandbox permissions
 
-These always apply; your path lists add to them.
+The [default template](../config/config.example.json) lists the editable path rules. On the first upgrade from the old built-in rules, the installer adds only the former implicit protections to existing lists. It preserves custom entries, including optional CLI credential paths. Later installs do not restore removed entries.
 
 | Path | Access |
 | --- | --- |
 | Current workspace | Read/write, subject to the selected profile |
-| `~/.aws`, `~/.kube`, `~/.ssh` | Denied |
-| `~/.config/pi-safe`, `~/.local/bin` | Read-only |
-| `~/.pi/agent` | Read/write (sessions, OAuth, locks), except `bin/`, `extensions/`, `git/`, `install/`, `skills/`, `settings.json` read-only |
+| `~/.config/pi-safe` | Built-in read-only protection |
+| `~/.pi/agent` | Writable for sessions, OAuth and locks |
+| `~/.aws`, `~/.kube`, `~/.ssh`, `~/.netrc`, shell history and `~/.codex/auth.json` | Denied by default via `deny_read` |
+| `~/.local/bin` and Pi's `bin/`, `extensions/`, `git/`, `install/`, `skills/`, `settings.json` | Read-only by default via `extra_read_only` |
 
 Inside the sandbox only `HOME`, `PATH` and `TERM` are inherited from your shell, plus the AWS/kubeconfig variables Pi-Sandbox sets. Pi must not start from `/`, your home directory, `~/.config`, `~/.local` or a protected directory.
 

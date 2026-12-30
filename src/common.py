@@ -7,8 +7,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PRIVATE = ('.aws', '.kube', '.ssh')
-PROTECTED = (*PRIVATE, '.config/pi-safe', '.local/bin', '.pi')
+PROTECTED = ('.config/pi-safe', '.pi')
 ACCOUNT_KEYS = ('region', 'account_id', 'role_name', 'agent_profile', 'sso_profile')
 NAME = re.compile(r'[A-Za-z0-9_-]+')
 
@@ -82,19 +81,16 @@ def profile(cfg):
     inherit = s.get('inherit_codex_workspace', True)
     if not isinstance(inherit, bool):
         raise ValueError('sandbox.inherit_codex_workspace must be true or false')
-    agent = '~/.pi/agent'
-    rules = {agent: 'write', '~/.config/pi-safe': 'read', '~/.local/bin': 'read'}
-    for item in ('bin', 'extensions', 'git', 'install', 'skills', 'settings.json'):
-        rules[f'{agent}/{item}'] = 'read'
-    for path in [f'~/{p}' for p in PRIVATE] + s['deny_read']:
+    rules = {'~/.pi/agent': 'write', '~/.config/pi-safe': 'read'}
+    for path in s['deny_read']:
         rules[path] = 'deny'
     for path in s['extra_read_only']:
         rules.setdefault(path, 'read')
+    cwd = Path.cwd().resolve()
+    for path, mode in rules.items():
+        if mode != 'write' and cwd.is_relative_to(Path(path).expanduser().resolve()):
+            raise ValueError(f'Protected workspace: {cwd}')
     if not inherit:
-        cwd = Path.cwd().resolve()
-        for path, mode in rules.items():
-            if mode != 'write' and cwd.is_relative_to(Path(path).expanduser().resolve()):
-                raise ValueError(f'Protected workspace: {cwd}')
         # An explicit worktree root can re-enable Codex's Git metadata guard.
         if not any(cwd.is_relative_to(Path(p).expanduser().resolve()) for p in s['extra_writable']):
             rules[str(cwd)] = 'write'

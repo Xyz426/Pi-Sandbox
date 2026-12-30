@@ -19,7 +19,8 @@ class PreflightTests(unittest.TestCase):
         self.root = Path(tmp.name)
         self.file = self.root / 'credentials'
         self.file.touch()
-        self.cfg = {'aws': {'enabled': True, 'account_id': '123', 'role_name': 'Viewer'},
+        self.cfg = {'sandbox': {'deny_read': ['~/.ssh']},
+                    'aws': {'enabled': True, 'account_id': '123', 'role_name': 'Viewer'},
                     'kubernetes': {'enabled': True, 'context': 'demo', 'namespace': 'test'}}
         self.tools = {'aws': 'aws', 'kubectl': 'kubectl'}
         self.sts = (0, '{"Account":"123","Arn":"arn:aws:sts::123:assumed-role/Viewer/demo"}')
@@ -43,6 +44,21 @@ class PreflightTests(unittest.TestCase):
                 patch('os.scandir', side_effect=PermissionError(errno.EPERM, 'blocked')), \
                 patch('sys.stderr', new_callable=io.StringIO):
             return check.preflight(self.cfg, self.tools, mode)
+
+    def test_configured_file_and_directory_checks(self):
+        self.cfg['aws']['enabled'] = False
+        paths = self.cfg['sandbox']['deny_read']
+        with patch('sys.stderr', new_callable=io.StringIO) as output:
+            paths[:] = [str(self.root / 'absent')]
+            self.assertTrue(check.preflight(self.cfg, self.tools, 'enforce'))
+            self.assertIn('SKIPPED', output.getvalue())
+            for path in (self.file, self.root):
+                paths[:] = [str(path)]
+                self.assertFalse(check.preflight(self.cfg, self.tools, 'enforce'))
+                self.assertIn(f'{path}: ALLOW', output.getvalue())
+            with patch('os.scandir', side_effect=OSError(errno.EIO, 'error')):
+                self.assertFalse(check.preflight(self.cfg, self.tools, 'enforce'))
+                self.assertIn('UNKNOWN', output.getvalue())
 
     def test_expected_permissions(self):
         self.assertTrue(self.allowed())
@@ -85,7 +101,8 @@ class MultiAccountTests(unittest.TestCase):
                     for n, i in [('dev', '111'), ('prod', '222'), ('stg', '333')]]
         clusters = [{'context': c, 'account': a, 'namespace': 'ns'}
                     for c, a in [('dev-eks', 'dev'), ('prod-eks', 'prod'), ('stg-eks', 'stg'), ('new-eks', 'dev')]]
-        self.cfg = {'aws': {'enabled': True, 'accounts': accounts},
+        self.cfg = {'sandbox': {'deny_read': ['~/.ssh']},
+                    'aws': {'enabled': True, 'accounts': accounts},
                     'kubernetes': {'enabled': True, 'clusters': clusters}}
         self.tools = {'aws': 'aws', 'kubectl': 'kubectl'}
         self.ids = {'dev': '111', 'prod': '222', 'stg': '333'}
