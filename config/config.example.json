@@ -4,8 +4,24 @@
   "sandbox": {
     "inherit_codex_workspace": true,
     "network_access": true,
-    "deny_read": [],
-    "extra_read_only": [],
+    "deny_read": [
+      "~/.aws",
+      "~/.kube",
+      "~/.ssh",
+      "~/.netrc",
+      "~/.zsh_history",
+      "~/.bash_history",
+      "~/.codex/auth.json"
+    ],
+    "extra_read_only": [
+      "~/.local/bin",
+      "~/.pi/agent/bin",
+      "~/.pi/agent/extensions",
+      "~/.pi/agent/git",
+      "~/.pi/agent/install",
+      "~/.pi/agent/skills",
+      "~/.pi/agent/settings.json"
+    ],
     "extra_writable": []
   },
   "aws": {

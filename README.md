@@ -2,7 +2,7 @@
 
 [简体中文](README.zh-CN.md) · [Configuration](docs/configuration.md) · [Admin setup](docs/admin-setup.md) · [Security](docs/security.md)
 
-Run [Pi](https://github.com/earendil-works/pi) inside the macOS Codex sandbox. Pi keeps your login, sessions, skills and extensions, but cannot read `~/.aws`, `~/.kube` or `~/.ssh`. Optionally it gets **read-only** AWS and EKS access through a restricted role, across one or many accounts. No Docker, daemon or pip packages.
+Run [Pi](https://github.com/earendil-works/pi) inside the macOS Codex sandbox. Pi keeps your login, sessions, skills and extensions, but by default cannot read `~/.aws`, `~/.kube` or `~/.ssh`. Optionally it gets **read-only** AWS and EKS access through a restricted role, across one or many accounts. No Docker, daemon or pip packages.
 
 ## Why Pi-Sandbox?
 
@@ -43,6 +43,8 @@ cd Pi-Sandbox
 Open a new terminal. With `--override`, `pi` runs sandboxed and `pi-native` runs the original Pi. Without it, use `pi-safe`. If the command is not found, add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zshrc`.
 
 **Local development only?** You're done: `cd` into a project (not your home directory) and run `pi`.
+
+**File access:** review `sandbox.deny_read` and `sandbox.extra_read_only` in `~/.config/pi-safe/config.json`. Removing a path can expose credentials or allow changes to Pi itself. To block Docker, GitHub, Google Cloud or Azure credentials, add `~/.docker/config.json`, `~/.config/gh`, `~/.config/gcloud` or `~/.azure` to `deny_read` as needed. Restart Pi after edits.
 
 ## 2. Connect AWS and EKS (optional)
 
@@ -107,11 +109,11 @@ Context DEV-EKS, namespace: default
 Context PROD-EKS: SKIPPED (Unauthorized: no EKS access entry for this role)
 ```
 
-`SKIPPED` means not set up yet (no login, no role, no access entry) and is harmless. With `"preflight": "enforce"` in `config.json`, Pi refuses to start if an identity is wrong or a role could delete or modify workloads. Details in [Configuration](docs/configuration.md#startup-checks).
+`SKIPPED` means a path was missing or a cloud check did not run. It does not confirm access was denied. With `"preflight": "enforce"` in `config.json`, Pi refuses to start if an identity is wrong or a role could delete or modify workloads. Details in [Configuration](docs/configuration.md#startup-checks).
 
 ## Update, uninstall, help
 
-- **Update:** stop Pi and `pi-aws-login`, then `git pull --ff-only && ./install.sh`. Your configuration is kept.
+- **Update:** stop Pi and `pi-aws-login`, then `git pull --ff-only && ./install.sh`. The first upgrade from built-in path rules adds those protections to your existing lists once. Later updates respect removals.
 - **Uninstall:** `./uninstall.sh`. Configuration and kubeconfig stay in `~/.config/pi-safe`.
 - **Account skipped by `pi-aws-login`:** the line shows the AWS CLI error. Common causes: the agent profile is missing, the role does not trust your SSO role, or a cached session expired after the role was recreated.
 - **Orca selection or `Cmd+C` fails:** try `pi-safe --tui-mode regular`. To keep it, set `"tuiMode": "regular"` in `~/.pi/agent/settings.json` and restart Pi. This affects both native Pi and Pi-Sandbox.

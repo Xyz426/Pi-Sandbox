@@ -51,7 +51,7 @@ class SandboxTests(unittest.TestCase):
     def test_custom_workspace(self):
         s = self.config['sandbox']
         s.update(inherit_codex_workspace=False, network_access=False,
-                 extra_writable=['~/repos'], deny_read=['~/.netrc'])
+                 extra_writable=['~/repos'])
         result = common.profile(self.config)
         self.assertNotIn('extends=', result)
         for rule in ('":root"="read"', f'"{Path.cwd()}"="write"', '"~/repos"="write"',
@@ -73,9 +73,30 @@ class SandboxTests(unittest.TestCase):
 
     def test_workspace(self):
         common.workspace(self.home / 'project', self.home)
-        for path in [self.home, self.root, self.home / '.ssh/sub', self.home / '.pi/agent']:
+        for path in [self.home, self.root, self.home / '.pi/agent']:
             with self.assertRaises(ValueError):
                 common.workspace(path, self.home)
+
+    def test_configured_protections(self):
+        s = self.config['sandbox']
+        for template in (REPO / 'config').glob('*.json'):
+            self.assertEqual(json.loads(template.read_text())['sandbox'], s)
+        self.assertIn('~/.ssh', s['deny_read'])
+        self.assertIn('~/.pi/agent/bin', s['extra_read_only'])
+        s.update(deny_read=[], extra_read_only=[])
+        policy = common.profile(self.config)
+        for path in ('~/.aws', '~/.ssh', '~/.kube', '~/.local/bin', '~/.pi/agent/bin'):
+            self.assertNotIn(path, policy)
+        self.assertIn('"~/.config/pi-safe"="read"', policy)
+        self.assertIn('"~/.pi/agent"="write"', policy)
+
+    def test_protected_launch_directory(self):
+        for key in ('deny_read', 'extra_read_only'):
+            s = self.config['sandbox']
+            with patch.dict(s, {key: [str(self.home / 'private')]}), \
+                    patch.object(Path, 'cwd', return_value=self.home / 'private/project'):
+                with self.assertRaises(ValueError):
+                    common.profile(self.config)
 
     def test_deny_cannot_be_overridden(self):
         self.config['sandbox']['extra_writable'] = ['~/.aws']
@@ -279,6 +300,27 @@ class SandboxTests(unittest.TestCase):
         subprocess.run([REPO / 'uninstall.sh'], env=env, check=True, capture_output=True)
         self.assertEqual(rc.read_text(), '# keep me\n')
         self.assertEqual(shell('whence -p pi'), original)
+
+    def test_migrate_legacy_paths_once(self):
+        (self.root / '.pi-sandbox').touch()
+        cfg = self.root / 'config.json'
+        s = self.config['sandbox']
+        s.update(deny_read=['~/.aws', '~/custom'], extra_read_only=['~/tools'])
+        cfg.write_text(json.dumps(self.config))
+        def install():
+            subprocess.run([REPO / 'install.sh'], env=dict(os.environ, HOME=str(self.home)),
+                           check=True, capture_output=True)
+            return json.loads(cfg.read_text())['sandbox']
+        migrated = install()
+        self.assertCountEqual(migrated['deny_read'], ['~/.aws', '~/.kube', '~/.ssh', '~/custom'])
+        self.assertIn('~/tools', migrated['extra_read_only'])
+        self.assertIn('~/.pi/agent/bin', migrated['extra_read_only'])
+        self.assertEqual(json.loads(cfg.read_text())['aws'], self.config['aws'])
+        migrated['deny_read'].remove('~/.ssh')
+        migrated['extra_read_only'].remove('~/.pi/agent/bin')
+        self.config['sandbox'] = migrated
+        cfg.write_text(json.dumps(self.config))
+        self.assertEqual(install(), migrated)
 
     def test_install_roundtrip(self):
         env = dict(os.environ, HOME=str(self.home))

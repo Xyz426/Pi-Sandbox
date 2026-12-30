@@ -2,7 +2,7 @@
 
 [English](README.md) · [配置参考](docs/configuration.md) · [管理员配置](docs/admin-setup.md) · [安全边界](docs/security.md)
 
-在 macOS 的 Codex 沙箱里运行 [Pi](https://github.com/earendil-works/pi)。Pi 照常使用原来的登录、会话、Skills 和 Extensions，但读不到 `~/.aws`、`~/.kube` 和 `~/.ssh`。需要时，它可以通过受限角色**只读**访问一个或多个 AWS 账户和 EKS 集群。不需要 Docker、常驻服务或 pip 包。
+在 macOS 的 Codex 沙箱里运行 [Pi](https://github.com/earendil-works/pi)。Pi 照常使用原来的登录、会话、Skills 和 Extensions，但默认读不到 `~/.aws`、`~/.kube` 和 `~/.ssh`。需要时，它可以通过受限角色**只读**访问一个或多个 AWS 账户和 EKS 集群。不需要 Docker、常驻服务或 pip 包。
 
 ## 为什么开发 Pi-Sandbox？
 
@@ -43,6 +43,8 @@ cd Pi-Sandbox
 打开一个新终端。用了 `--override` 时，`pi` 进入沙箱，`pi-native` 是原版 Pi；没用时请运行 `pi-safe`。提示找不到命令时，把 `export PATH="$HOME/.local/bin:$PATH"` 加进 `~/.zshrc`。
 
 **只做本地开发？** 到这里就装好了：`cd` 进项目目录（不要在用户主目录），运行 `pi`。
+
+**文件权限**：在 `~/.config/pi-safe/config.json` 中检查 `sandbox.deny_read` 和 `sandbox.extra_read_only`。删除规则可能暴露凭证或允许修改 Pi 本身。若需保护 Docker、GitHub、Google Cloud 或 Azure 凭证，可按需将 `~/.docker/config.json`、`~/.config/gh`、`~/.config/gcloud` 或 `~/.azure` 加入 `deny_read`。修改后重启 Pi。
 
 ## 2. 连接 AWS 和 EKS（可选）
 
@@ -107,11 +109,11 @@ Context DEV-EKS, namespace: default
 Context PROD-EKS: SKIPPED (Unauthorized: no EKS access entry for this role)
 ```
 
-`SKIPPED` 表示还没配好（没登录、没有角色或没有 Access Entry），不影响使用。在 `config.json` 里设置 `"preflight": "enforce"` 后，如果身份不对，或角色能删除、修改工作负载，Pi 会拒绝启动。详见[配置参考](docs/configuration.md#startup-checks)。
+`SKIPPED` 表示路径不存在或云端检查未执行，不代表已验证拒绝访问。在 `config.json` 里设置 `"preflight": "enforce"` 后，如果身份不对，或角色能删除、修改工作负载，Pi 会拒绝启动。详见[配置参考](docs/configuration.md#startup-checks)。
 
 ## 更新、卸载与帮助
 
-- **更新**：先停止 Pi 和 `pi-aws-login`，再运行 `git pull --ff-only && ./install.sh`，配置会保留。
+- **更新**：先停止 Pi 和 `pi-aws-login`，再运行 `git pull --ff-only && ./install.sh`。首次从旧版升级会将原有内置路径保护补入现有列表，之后不再补回你主动删除的规则。
 - **卸载**：`./uninstall.sh`。配置和 kubeconfig 保留在 `~/.config/pi-safe`。
 - **`pi-aws-login` 跳过了某个账户**：那一行会显示 AWS CLI 的报错。常见原因：缺少 Agent Profile、角色不信任你的 SSO 角色，或角色重建后本地缓存的会话失效。
 - **Orca 中无法选中文字或用 `Cmd+C` 复制**：先试 `pi-safe --tui-mode regular`。若有效，在 `~/.pi/agent/settings.json` 中设置 `"tuiMode": "regular"` 并重启 Pi。此设置对原生 Pi 和 Pi-Sandbox 都生效。

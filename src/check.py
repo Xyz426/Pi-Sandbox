@@ -10,7 +10,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from common import PRIVATE, ROOT, accounts, clusters, load, multi, sandbox
+from common import ROOT, accounts, clusters, load, multi, sandbox
 from refresh import matches_role, verify
 
 
@@ -89,16 +89,27 @@ def probes(tools, cluster, account):
     return [(action, decision(*answer)) for action, answer in answers]
 
 
+def read_status(path):
+    try:
+        try:
+            with os.scandir(path):
+                return 'ALLOW'
+        except NotADirectoryError:
+            # Test access without reading contents or waiting for a FIFO writer.
+            os.close(os.open(path, os.O_RDONLY | os.O_NONBLOCK))
+            return 'ALLOW'
+    except FileNotFoundError:
+        return 'SKIPPED'
+    except OSError as error:
+        return 'DENY' if error.errno in (errno.EPERM, errno.EACCES) else 'UNKNOWN'
+
+
 def check(cfg, tools, startup=False):
     ok = True
-    for path in PRIVATE:
-        try:
-            with os.scandir(Path.home() / path):
-                status = 'ALLOW'
-        except OSError as error:
-            status = 'DENY' if error.errno in (errno.EPERM, errno.EACCES) else 'UNKNOWN'
-        print(f'~/{path}: {status}')
-        ok &= status == 'DENY'
+    for path in cfg['sandbox']['deny_read']:
+        status = read_status(Path(path).expanduser())
+        print(f'{path}: {status}')
+        ok &= status in ('DENY', 'SKIPPED')
 
     aws, kube = cfg['aws'], cfg['kubernetes']
     if not aws['enabled']:
